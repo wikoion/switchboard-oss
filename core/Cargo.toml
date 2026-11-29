@@ -17,6 +17,9 @@ matrix-sdk = { version = "0.19.1", features = ["bundled-sqlite", "markdown"] }
 matrix-sdk-ui = "0.19.1"
 matrix-sdk-base = "0.19.1"
 mime = "0.3"
+# Equations in sent and received Markdown. The version Ruma's Markdown
+# support already pulls in.
+pulldown-cmark = { version = "0.13.6", default-features = false, features = ["html"] }
 # The search index. The same version matrix-sdk-sqlite uses, so one SQLite
 # (bundled, with FTS5) is linked.
 rusqlite = { version = "0.40.2", features = ["bundled"] }

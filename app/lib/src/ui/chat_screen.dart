@@ -1492,10 +1492,11 @@ class _Action {
 }
 
 class _Body extends ConsumerWidget {
-  /// The bridge's preview, else Synapse's for the first link in the text.
-  LinkPreview? _preview(WidgetRef ref, String body) {
+  /// The bridge's preview, else Synapse's for the first link the message
+  /// shows, outside code and equations.
+  LinkPreview? _preview(WidgetRef ref, String body, String? html) {
     if (event.linkPreview case final p?) return p;
-    final link = linkify(body).where((r) => r.link != null).firstOrNull?.link;
+    final link = previewLink(body, html);
     if (link == null) return null;
     return ref.watch(linkPreviewProvider(link)).value;
   }
@@ -1528,7 +1529,7 @@ class _Body extends ConsumerWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           MessageText(body: body, html: formattedHtml, style: style, own: own),
-          if (_preview(ref, body) case final preview?) LinkPreviewCard(preview: preview, own: own),
+          if (_preview(ref, body, formattedHtml) case final preview?) LinkPreviewCard(preview: preview, own: own),
         ],
       ),
       EventBody_Notice(:final body) => MessageText(
@@ -1868,12 +1869,14 @@ class _Composer extends StatefulWidget {
 
 class _ComposerState extends State<_Composer> {
   bool _empty = true;
+  bool _formatting = false;
 
   @override
   void initState() {
     super.initState();
     widget.controller.addListener(_onText);
     _empty = widget.controller.text.trim().isEmpty;
+    _formatting = showsFormattingHelp(widget.controller.text);
   }
 
   @override
@@ -1884,7 +1887,13 @@ class _ComposerState extends State<_Composer> {
 
   void _onText() {
     final empty = widget.controller.text.trim().isEmpty;
-    if (empty != _empty) setState(() => _empty = empty);
+    final formatting = showsFormattingHelp(widget.controller.text);
+    if (empty != _empty || formatting != _formatting) {
+      setState(() {
+        _empty = empty;
+        _formatting = formatting;
+      });
+    }
   }
 
   void _send() {
@@ -1950,6 +1959,7 @@ class _ComposerState extends State<_Composer> {
                 ],
               ),
             ),
+          if (_formatting && widget.recording == null) const FormattingHelp(),
           if (widget.recording != null)
             _RecordingBar(elapsed: widget.recording!, onDone: widget.onRecordingDone)
           else
@@ -2007,6 +2017,52 @@ class _ComposerState extends State<_Composer> {
               ),
             ),
         ],
+      ),
+    );
+  }
+}
+
+/// Whether the draft uses the syntax for equations or code, so the
+/// composer shows how it works.
+bool showsFormattingHelp(String text) => text.contains(r'$') || text.contains('`');
+
+/// A line over the composer, once a draft has a dollar sign or a backtick:
+/// how to write equations, a literal dollar sign and a tagged code block.
+class FormattingHelp extends StatelessWidget {
+  const FormattingHelp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final style = TextStyle(fontSize: 12, height: 1.4, color: scheme.onSurfaceVariant);
+    final code = TextStyle(
+      fontFamily: 'Menlo',
+      fontFamilyFallback: const ['Courier'],
+      color: scheme.onSurface,
+      backgroundColor: scheme.surfaceContainerHigh,
+    );
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 6, 20, 0),
+      child: Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: Text.rich(
+          TextSpan(
+            style: style,
+            children: [
+              TextSpan(text: r'$x^2$', style: code),
+              const TextSpan(text: ' inline equation · '),
+              TextSpan(text: r'$$\frac{a}{b}$$', style: code),
+              const TextSpan(text: ' on its own line · '),
+              // A word joiner keeps the backslash and dollar on one line.
+              TextSpan(text: '\\\u2060\$', style: code),
+              const TextSpan(text: ' for a dollar sign · '),
+              TextSpan(text: '```python', style: code),
+              const TextSpan(text: ' on the line before code, '),
+              TextSpan(text: '```', style: code),
+              const TextSpan(text: ' after it'),
+            ],
+          ),
+        ),
       ),
     );
   }

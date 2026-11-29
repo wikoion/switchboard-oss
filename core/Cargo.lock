@@ -5075,6 +5075,7 @@ dependencies = [
  "matrix-sdk-base",
  "matrix-sdk-ui",
  "mime",
+ "pulldown-cmark",
  "ringrtc",
  "rusqlite",
  "serde",
