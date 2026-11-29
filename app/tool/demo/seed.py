@@ -195,7 +195,8 @@ def receipt(room, user, event):
 
 # Each message: (sender, days ago, "HH:MM", text, options). Options: "reply"
 # (index of the message replied to), "react" ((reactor, emoji)), "mention"
-# (a person key mentioned at the start). A chat's "read" is how many of its
+# (a person key mentioned at the start), "html" (a formatted body, as another
+# client would send). A chat's "read" is how many of its
 # last messages you haven't read; "seen" makes the contact read the last.
 CHATS = [
     {"key": "priya", "name": "Priya Shah", "network": "whatsapp", "dm": True, "members": ["priya"],
@@ -275,6 +276,21 @@ CHATS = [
      "messages": [
         ("ben", 3, "10:15", "Reminder: the office is closed on Friday"),
     ]},
+    # Equations and code, as plain bodies and as Matrix HTML from other
+    # clients. Backdated so it sits below the screenshot chats.
+    {"key": "study-group", "name": "Study group", "network": "matrix", "members": ["iris", "oskar"],
+     "avatar": ("📐", (220, 240, 228)), "messages": [
+        ("iris", 4, "19:02", "The quadratic formula, from my phone:\n$$x = \\frac{-b \\pm \\sqrt{b^2-4ac}}{2a}$$\nTickets are $5 or $10 at the door."),
+        ("oskar", 4, "19:05", "And Euler: $e^{i\\pi} + 1 = 0$, with a matrix\n$$\\begin{pmatrix}1 & 2\\\\3 & 4\\end{pmatrix}$$",
+         {"html": '<p>And Euler: <span data-mx-maths="e^{i\\pi} + 1 = 0"><code>e^{i\\pi} + 1 = 0</code></span>, with a matrix</p>'
+                  '<div data-mx-maths="\\begin{pmatrix}1 &amp; 2\\\\3 &amp; 4\\end{pmatrix}">'
+                  '<code>\\begin{pmatrix}1 &amp; 2\\\\3 &amp; 4\\end{pmatrix}</code></div>'}),
+        ("iris", 4, "19:09", "Aligned rows:\n$$\\begin{aligned} a &= b + c \\\\ d &= \\sqrt[3]{e} \\end{aligned}$$\nand a broken one: $\\frac{1}{$"),
+        ("oskar", 4, "19:12", "```python\ndef mean(xs):\n    # Costs $5, not $x$\n    return sum(xs) / len(xs)\n```",
+         {"html": '<pre><code class="language-python">def mean(xs):\n    # Costs $5, not $x$\n    return sum(xs) / len(xs)\n</code></pre>'}),
+        ("iris", 4, "19:15", "Untagged:\n```\ndef greet(name):\n    \"\"\"Say hi.\"\"\"\n    for i in range(3):\n        print(f\"hi {name}\")\n    return None\n```\n\nand an ambiguous one:\n```\nx = 1\n```"),
+        ("oskar", 4, "19:18", "A long line:\n```bash\necho \"this line is deliberately much wider than a phone screen so the block has to scroll sideways\" | tr a-z A-Z\n```\n```brainfuck\n+[-->-[>>+>-----<<]<--<---]>-.\n```"),
+    ]},
 ]
 
 
@@ -301,6 +317,8 @@ def seed_chat(chat, pending):
         opts = msg[4] if len(msg) > 4 else {}
         when = ts(day, hhmm)
         content = mention_content(opts["mention"], text) if "mention" in opts else {"msgtype": "m.text", "body": text}
+        if "html" in opts:
+            content.update({"format": "org.matrix.custom.html", "formatted_body": opts["html"]})
         if "reply" in opts:
             content["m.relates_to"] = {"m.in_reply_to": {"event_id": ids[opts["reply"]]}}
         if i >= held:

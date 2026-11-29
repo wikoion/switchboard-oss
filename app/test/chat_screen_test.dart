@@ -8,6 +8,7 @@ import 'package:switchboard/src/state/rooms.dart';
 import 'package:switchboard/src/state/session.dart';
 import 'package:switchboard/src/state/timeline.dart';
 import 'package:switchboard/src/ui/chat_screen.dart';
+import 'package:switchboard/src/ui/rich_text.dart';
 import 'package:switchboard/src/ui/theme.dart';
 
 const roomId = '!room:switchboard.internal';
@@ -438,6 +439,86 @@ void main() {
     );
     await open(tester, [formatted]);
     expect(find.text('bold Richard'), findsOneWidget, reason: 'the HTML is shown, not the plain fallback');
+  });
+
+  testWidgets('received equations and code render in the timeline, HTML or plain', (tester) async {
+    EventItem received(String id, String body, String html) => EventItem(
+          eventId: id,
+          canReply: true,
+          canEdit: false,
+          sender: '@alice:switchboard.internal',
+          senderName: 'Alice',
+          isOwn: false,
+          timestampMs: t0,
+          body: EventBody.text(body: body, formattedHtml: html),
+          sendState: const SendState.sent(),
+          reactions: const [],
+          isEdited: false,
+          readBy: const [],
+        );
+    await open(tester, [
+      // Formatted by the sender's client.
+      received(r'$m1', r'Area $\pi r^2$', r'Area <span data-mx-maths="\pi r^2"><code>\pi r^2</code></span>'),
+      // A plain body, as the core presents its equation and fence.
+      received(
+        r'$m2',
+        "```python\nprint('\$x\$')\n```\n\$\$\\sqrt{2}\$\$",
+        "<pre><code class=\"language-python\">print('\$x\$')\n</code></pre>"
+            r'<div data-mx-maths="\sqrt{2}"><code>\sqrt{2}</code></div>',
+      ),
+    ]);
+    expect(find.byType(InlineMath), findsOneWidget);
+    expect(find.byType(DisplayMath), findsOneWidget);
+    expect(find.byType(CodeBlockView), findsOneWidget);
+    expect(find.text('python'), findsOneWidget);
+    expect(
+      find.descendant(of: find.byType(CodeBlockView), matching: find.text(r"print('$x$')", findRichText: true)),
+      findsOneWidget,
+      reason: 'dollars in code stay literal',
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the composer explains equations and code once the draft uses them', (tester) async {
+    await open(tester, const []);
+    expect(find.byType(FormattingHelp), findsNothing);
+    await tester.enterText(find.byType(TextField), r'costs $5');
+    await tester.pump();
+    expect(find.byType(FormattingHelp), findsOneWidget);
+    final help = tester.widget<Text>(find.descendant(of: find.byType(FormattingHelp), matching: find.byType(Text)));
+    final text = help.textSpan!.toPlainText();
+    expect(text, contains(r'$x^2$ inline equation'));
+    expect(text, contains(r'$$\frac{a}{b}$$ on its own line'));
+    expect(text, contains('\\\u2060\$ for a dollar sign'));
+    expect(text, contains('```python on the line before code'));
+    await tester.enterText(find.byType(TextField), 'plain');
+    await tester.pump();
+    expect(find.byType(FormattingHelp), findsNothing);
+  });
+
+  testWidgets('sends, replies and edits pass the equations and fences as typed', (tester) async {
+    final fake = await open(tester, [message(r'$1', 'Hello', own: true), message(r'$2', 'Question?', minutes: 1)]);
+    const sent = 'Area \$\\pi r^2\$ for \\\$5\n```js\nconst x = 1;\n```';
+    await tester.enterText(find.byType(TextField), sent);
+    await tester.pump();
+    await tester.tap(find.byIcon(Icons.arrow_upward_rounded));
+    await tester.pumpAndSettle();
+
+    await tester.drag(find.text('Question?'), const Offset(200, 0));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), r'$$\frac{1}{2}$$');
+    await tester.pump();
+    await tester.tap(find.byIcon(Icons.arrow_upward_rounded));
+    await tester.pumpAndSettle();
+
+    await tester.longPress(find.text('Hello'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Edit'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), r'Hello $x$');
+    await tester.tap(find.byIcon(Icons.arrow_upward_rounded));
+    await tester.pumpAndSettle();
+    expect(fake.calls, ['send $sent', r'reply $2 $$\frac{1}{2}$$', r'edit $1 Hello $x$']);
   });
 
   testWidgets('the mic shows while the composer is empty, Send once there is text', (tester) async {

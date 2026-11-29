@@ -22,7 +22,7 @@ use matrix_sdk::{
         api::client::receipt::create_receipt::v3::ReceiptType,
         events::{
             room::{
-                message::{RoomMessageEventContent, RoomMessageEventContentWithoutRelation},
+                message::{MessageType, RoomMessageEventContent, RoomMessageEventContentWithoutRelation},
                 MediaSource,
             },
             AnySyncMessageLikeEvent, AnySyncTimelineEvent, Mentions, StateEventType, SyncMessageLikeEvent,
@@ -48,6 +48,7 @@ use crate::{
     calls,
     convert::{self, millis},
     index::{self, Indexer},
+    message_format,
     sse::SseParser,
     frb_generated::StreamSink,
     runtime,
@@ -593,7 +594,8 @@ impl SwitchboardCore {
         let inner = self.inner.clone();
         runtime::run(async move {
             let timeline = inner.timeline_in(&room_id, thread_root.as_deref()).await?;
-            let content = RoomMessageEventContent::text_markdown(body).add_mentions(mentions_of(&mentions)?);
+            let content = RoomMessageEventContent::new(MessageType::Text(message_format::text_message(body)))
+                .add_mentions(mentions_of(&mentions)?);
             timeline.send(content.into()).await?;
             Ok(())
         })
@@ -679,8 +681,8 @@ impl SwitchboardCore {
         let inner = self.inner.clone();
         runtime::run(async move {
             let timeline = inner.timeline_in(&room_id, thread_root.as_deref()).await?;
-            let content =
-                RoomMessageEventContentWithoutRelation::text_markdown(body).add_mentions(mentions_of(&mentions)?);
+            let content = RoomMessageEventContentWithoutRelation::new(MessageType::Text(message_format::text_message(body)))
+                .add_mentions(mentions_of(&mentions)?);
             timeline.send_reply(content, OwnedEventId::try_from(event_id)?).await?;
             Ok(())
         })
@@ -693,7 +695,7 @@ impl SwitchboardCore {
         let inner = self.inner.clone();
         runtime::run(async move {
             let timeline = inner.timeline_with(&room_id, &id).await?;
-            let content = RoomMessageEventContentWithoutRelation::text_markdown(body);
+            let content = RoomMessageEventContentWithoutRelation::new(MessageType::Text(message_format::text_message(body)));
             timeline.edit(&item_id(&id)?, EditedContent::RoomMessage(content)).await?;
             Ok(())
         })
@@ -2075,7 +2077,7 @@ mod tests {
 
         let pid = std::process::id();
         let me = core.user_id();
-        let body = format!("core round trip {pid} **bold** [me](https://matrix.to/#/{me})");
+        let body = format!("core round trip {pid} **bold** [me](https://matrix.to/#/{me}) $x^2$ for $5");
         core.send_text(room_id.clone(), body.clone(), vec![me.clone()], None).await.expect("send");
         let original = wait_for(&core, &room_id, deadline, move |e| {
             (e.content().as_message()?.body() == body).then(|| e.event_id().map(|id| id.to_string()))?
@@ -2093,9 +2095,13 @@ mod tests {
         .await;
         let content = &stored["content"];
         assert!(content["formatted_body"].as_str().unwrap_or("").contains("<strong>bold</strong>"), "{content}");
+        assert!(
+            content["formatted_body"].as_str().unwrap_or("").contains(r#"<span data-mx-maths="x^2">"#),
+            "{content}"
+        );
         assert_eq!(content["m.mentions"]["user_ids"][0].as_str(), Some(me.as_str()), "{content}");
 
-        let reply = format!("core reply {pid}");
+        let reply = format!("core reply {pid}\n```python\nprint('$x$')\n```");
         core.send_reply(room_id.clone(), reply.clone(), original.clone(), vec![], None).await.expect("reply");
         let want = original.clone();
         wait_for(&core, &room_id, deadline, move |e| {
@@ -2106,7 +2112,7 @@ mod tests {
         .await
         .expect("reply never arrived pointing at the original");
 
-        let edited = format!("core edited {pid}");
+        let edited = format!("core edited {pid} $$\\frac{{a}}{{b}}$$");
         core.edit_text(room_id.clone(), original.clone(), edited.clone()).await.expect("edit");
         let id = original.clone();
         wait_for(&core, &room_id, deadline, move |e| {

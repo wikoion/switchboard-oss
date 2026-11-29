@@ -287,7 +287,7 @@ fn msg_like_body(kind: &MsgLikeKind, raw_json: Option<&str>) -> EventBody {
         MsgLikeKind::Message(msg) => match msg.msgtype() {
             MessageType::Text(t) => EventBody::Text {
                 body: t.body.clone(),
-                formatted_html: t.formatted.as_ref().map(|f| f.body.clone()),
+                formatted_html: crate::message_format::display_html(&t.body, t.formatted.as_ref()),
             },
             MessageType::Notice(n) => EventBody::Notice { body: n.body.clone() },
             MessageType::Emote(e) => EventBody::Emote { body: e.body.clone() },

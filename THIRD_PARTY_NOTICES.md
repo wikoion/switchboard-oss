@@ -34,6 +34,8 @@ Dockerfiles in `bridges/signal`, `bridges/discord` and `bridges/slack`.
 | [media_kit](https://github.com/media-kit/media-kit), media_kit_video, media_kit_libs_video | 1.2.6, 2.0.1, 1.0.7 | Video and voice note playback, the ringtone | MIT |
 | libmpv and FFmpeg on iOS, bundled by media_kit_libs_ios_video 1.1.4 from [libmpv-darwin-build](https://github.com/media-kit/libmpv-darwin-build) v0.6.0 ("video-default" build) | mpv and FFmpeg as built there | iOS app | libmpv is built with `-Dgpl=false`: LGPL-2.1-or-later. FFmpeg's libraries report "LGPL version 3 or later" (LGPL-3.0-or-later; no GPL parts). Their dependencies (libass, dav1d, FreeType, FriBidi, HarfBuzz, Mbed TLS, libpng, uchardet, libxml2) keep their own licences; the build scripts are MIT |
 | libmpv and FFmpeg on Linux | the system's | Linux app | Not bundled: loaded from the distribution's `mpv` and `ffmpeg` packages, under the distribution's licences for those builds |
+| [flutter_math_fork](https://pub.dev/packages/flutter_math_fork) | 0.7.4 | Equations in messages | Apache-2.0; the KaTeX fonts it bundles are MIT (Khan Academy) |
+| [re_highlight](https://pub.dev/packages/re_highlight) | 0.0.3 | Colours in code blocks | MIT; its grammars and colour themes are generated from [highlight.js](https://github.com/highlightjs/highlight.js), BSD-3-Clause |
 | [dbus](https://pub.dev/packages/dbus) (Dart) | 0.7.15 | Linux, through the notification, file picker, drag-and-drop and wakelock plugins | MPL-2.0 |
 | [mautrix-go](https://github.com/mautrix/go) (`maunium.net/go/mautrix`) | v0.32.0 | `bridges/matrix` (sb-matrix) | MPL-2.0 |
 | `go.mau.fi/util`, `go.mau.fi/zeroconfig` | v0.11.0, v0.2.0 | sb-matrix | MPL-2.0 |
