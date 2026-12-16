@@ -227,6 +227,19 @@ file in `app/linux/packaging`.
   debug build under Xvfb and takes a screenshot.
 - `app/tool/linux-web-login-test.sh` runs the real WebKitGTK sign-in window
   against a local page under Xvfb.
+- `app/tool/linux-emoji-test.sh` checks emoji in the real Linux window under
+  Xvfb on a host with no emoji font installed: the bundled Noto Color Emoji
+  draws skin tones, flags and joined emoji as one glyph each, in colour
+  even where a text font such as DejaVu Sans has a monochrome 😂, shortcodes
+  typed with xdotool expand only where they should (the core's Markdown
+  parser, `prose_at` in `core/src/message_format.rs`, has the last word),
+  pastes stay literal and the picker inserts at the caret, with each
+  person's tone for two people. It saves screenshots of the picker, the tone
+  chooser, the composer and a conversation to `app/build/emoji-test/` to
+  look over, replacing only those files.
+  The catalog behind the picker and shortcodes is
+  `app/linux/emoji/catalog.json`; `make_catalog.py` there regenerates it
+  from a pinned iamcal/emoji-data revision.
 - To reach the server from a machine on another tailnet, the core honours
   `HTTPS_PROXY`.
 

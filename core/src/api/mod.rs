@@ -1,6 +1,7 @@
 //! Everything Dart can call. Kept small: app-level operations, not the SDK.
 
 pub mod calls;
+pub mod compose;
 pub mod client;
 pub mod types;
 

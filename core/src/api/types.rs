@@ -174,7 +174,16 @@ pub enum EventBody {
     Text { body: String, formatted_html: Option<String> },
     Notice { body: String },
     Emote { body: String },
-    Image { body: String, mxc: Option<String>, width: Option<u32>, height: Option<u32> },
+    /// `body` is the caption, or the file name when there is no caption.
+    /// `filename` and `mimetype` are the event's own, when it has them.
+    Image {
+        body: String,
+        mxc: Option<String>,
+        width: Option<u32>,
+        height: Option<u32>,
+        filename: Option<String>,
+        mimetype: Option<String>,
+    },
     Video {
         body: String,
         mxc: Option<String>,

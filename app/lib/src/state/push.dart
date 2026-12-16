@@ -42,6 +42,22 @@ Future<void> shareSessionWithExtension(SwitchboardCore? core) async {
   }
 }
 
+/// Hands the Share extension what it needs to send as this device (the
+/// session and the store's passphrase), or clears it. Called only once the
+/// session has restored from its store; the iOS side keeps it only when the
+/// store is in the App Group the extension can open.
+Future<void> shareStoreWithExtension(SwitchboardCore? core, String? passphrase) async {
+  if (!pushSupported) return;
+  try {
+    await pushChannel.invokeMethod<void>(
+      'shareStore',
+      core == null || passphrase == null ? null : {'session': core.sessionJson(), 'passphrase': passphrase},
+    );
+  } on PlatformException {
+    // Sharing into Switchboard says to open the app.
+  }
+}
+
 const _storage = FlutterSecureStorage(
   iOptions: IOSOptions(accessibility: KeychainAccessibility.first_unlock_this_device),
 );

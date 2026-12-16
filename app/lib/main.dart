@@ -10,6 +10,7 @@ import 'src/desktop.dart';
 import 'src/rust/frb_generated.dart';
 import 'src/state/notification_privacy.dart';
 import 'src/state/push.dart';
+import 'src/ui/emoji.dart';
 import 'src/ui/router.dart';
 import 'src/ui/theme.dart';
 import 'src/ui/widgets/call_panel.dart';
@@ -18,7 +19,11 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await RustLib.init();
   MediaKit.ensureInitialized();
-  if (Platform.isLinux) await initDesktopWindow();
+  if (Platform.isLinux) {
+    await initDesktopWindow();
+    await loadLinuxEmoji();
+    useCoreMarkdownGrammar();
+  }
   runApp(ProviderScope(
     overrides: [initialRouteProvider.overrideWithValue(await _devRoute())],
     child: const SwitchboardApp(),

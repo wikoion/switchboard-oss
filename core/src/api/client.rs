@@ -129,8 +129,44 @@ fn network_key(room_id: &RoomId) -> String {
     format!("app.switchboard.network.{room_id}")
 }
 
+/// The Matrix store. On iOS the app moves it into the App Group, where the
+/// Share extension can open it, and says where; the search index stays in
+/// `data_dir`.
 fn store_path(data_dir: &str) -> std::path::PathBuf {
-    Path::new(data_dir).join("matrix")
+    crate::share::store_dir_override().unwrap_or_else(|| Path::new(data_dir).join("matrix"))
+}
+
+/// An attachment's metadata: a photo, video, audio or plain file by its MIME
+/// type. `is_voice` marks audio as a voice note (MSC3245). Used for sends
+/// from the app and from the Share extension.
+pub(crate) fn attachment_info(
+    mime: &mime::Mime,
+    size: u64,
+    width: Option<u32>,
+    height: Option<u32>,
+    duration_ms: Option<u32>,
+    is_voice: bool,
+) -> AttachmentInfo {
+    let size = UInt::new(size);
+    let duration = duration_ms.map(|ms| std::time::Duration::from_millis(ms.into()));
+    match mime.type_() {
+        mime::IMAGE => AttachmentInfo::Image(BaseImageInfo {
+            width: width.map(UInt::from),
+            height: height.map(UInt::from),
+            size,
+            ..Default::default()
+        }),
+        mime::VIDEO => AttachmentInfo::Video(BaseVideoInfo {
+            width: width.map(UInt::from),
+            height: height.map(UInt::from),
+            duration,
+            size,
+            ..Default::default()
+        }),
+        mime::AUDIO if is_voice => AttachmentInfo::Voice(BaseAudioInfo { duration, size, ..Default::default() }),
+        mime::AUDIO => AttachmentInfo::Audio(BaseAudioInfo { duration, size, ..Default::default() }),
+        _ => AttachmentInfo::File(BaseFileInfo { size }),
+    }
 }
 
 impl SwitchboardCore {
@@ -442,6 +478,58 @@ impl SwitchboardCore {
         Ok(())
     }
 
+    /// The message `event_id` as it is now, latest edit applied, or None if
+    /// the server doesn't have it. For acting on a message the device's
+    /// index recorded, which can be out of date: a bridge's stand-in that an
+    /// edit later turned into the real photo or video keeps the stand-in's
+    /// attachment there.
+    ///
+    /// The open chat's live timeline answers when it holds the message, as
+    /// sync keeps it current. Otherwise the event and its edits are fetched
+    /// from the server, so the answer is never an earlier lookup's: the SDK
+    /// keeps the first event-focused timeline built for an event and serves
+    /// later ones from that snapshot, which misses an edit made since.
+    /// A fetched message carries what its events say (body, edit, bridge
+    /// keys), not sender names, reactions, replies or receipts.
+    pub async fn current_event(&self, room_id: String, event_id: String) -> Result<Option<TimelineItem>> {
+        use matrix_sdk::{
+            room::{IncludeRelations, RelationsOptions},
+            ruma::events::relation::RelationType,
+        };
+        let inner = self.inner.clone();
+        runtime::run(async move {
+            let room = inner.room(&room_id)?;
+            let target = OwnedEventId::try_from(event_id.as_str())?;
+            let live = inner.timelines.lock().await.get(room.room_id()).cloned();
+            if let Some(live) = live {
+                let items = live.items().await;
+                let item = items.iter().find(|i| i.as_event().and_then(|e| e.event_id()) == Some(target.as_ref()));
+                if let Some(item) = item {
+                    return Ok(Some(convert::timeline_item(item)));
+                }
+            }
+            let original = match room.event(&target, None).await {
+                Ok(event) => event,
+                Err(e) if e.as_client_api_error().is_some_and(|e| e.status_code.as_u16() == 404) => return Ok(None),
+                Err(e) => return Err(e.into()),
+            };
+            // Newest first.
+            let edits = room
+                .relations(
+                    target.clone(),
+                    RelationsOptions {
+                        include_relations: IncludeRelations::RelationsOfType(RelationType::Replacement),
+                        limit: Some(UInt::from(50u32)),
+                        ..Default::default()
+                    },
+                )
+                .await?;
+            let own = inner.client.user_id().ok_or_else(|| anyhow!("not signed in"))?;
+            Ok(convert::fetched_item(original.raw().json().get(), edits.chunk.iter().map(|e| e.raw().json().get()), own))
+        })
+        .await
+    }
+
     /// Streams the replies in the thread under `root_id`, oldest first: a
     /// `Reset` first, then batches of changes. The message that started the
     /// thread is the first item once the start is reached.
@@ -621,26 +709,8 @@ impl SwitchboardCore {
         runtime::run(async move {
             let timeline = inner.timeline_in(&room_id, thread_root.as_deref()).await?;
             let mime: mime::Mime = mime_type.parse()?;
-            let size = UInt::new(tokio::fs::metadata(&path).await?.len());
-            let duration = duration_ms.map(|ms| std::time::Duration::from_millis(ms.into()));
-            let info = match mime.type_() {
-                mime::IMAGE => AttachmentInfo::Image(BaseImageInfo {
-                    width: width.map(UInt::from),
-                    height: height.map(UInt::from),
-                    size,
-                    ..Default::default()
-                }),
-                mime::VIDEO => AttachmentInfo::Video(BaseVideoInfo {
-                    width: width.map(UInt::from),
-                    height: height.map(UInt::from),
-                    duration,
-                    size,
-                    ..Default::default()
-                }),
-                mime::AUDIO if is_voice => AttachmentInfo::Voice(BaseAudioInfo { duration, size, ..Default::default() }),
-                mime::AUDIO => AttachmentInfo::Audio(BaseAudioInfo { duration, size, ..Default::default() }),
-                _ => AttachmentInfo::File(BaseFileInfo { size }),
-            };
+            let size = tokio::fs::metadata(&path).await?.len();
+            let info = attachment_info(&mime, size, width, height, duration_ms, is_voice);
             let config = AttachmentConfig { info: Some(info), ..Default::default() };
             timeline.send_attachment(std::path::PathBuf::from(path), mime, config).await?;
             Ok(())
@@ -2389,6 +2459,137 @@ mod tests {
         }
     }
 
+
+    /// Against a live server: the gallery's lookup of a bridge's stand-in
+    /// sees each edit made after an earlier lookup of the same event in the
+    /// same session, first fetched from the server, then from the opened
+    /// chat's live timeline. The demo backend serves (see
+    /// app/tool/test-current-event.sh):
+    ///   SB_TEST_SERVER=... SB_TEST_USER=... SB_TEST_PASSWORD=... SB_TEST_ROOM=... \
+    ///   cargo test --lib -- --ignored live_current_event --nocapture
+    #[tokio::test]
+    #[ignore]
+    async fn live_current_event_sees_later_edits() {
+        use std::time::{Duration, Instant};
+
+        let server = std::env::var("SB_TEST_SERVER")
+            .unwrap_or_else(|_| "https://switchboard.example.ts.net".into());
+        let user = std::env::var("SB_TEST_USER").expect("SB_TEST_USER");
+        let password = std::env::var("SB_TEST_PASSWORD").expect("SB_TEST_PASSWORD");
+        let room_id = std::env::var("SB_TEST_ROOM").expect("SB_TEST_ROOM");
+        let dir = std::env::temp_dir().join(format!("sb-core-current-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let core = SwitchboardCore::login(
+            server,
+            user,
+            password,
+            "switchboard-core test".into(),
+            dir.join("store").to_string_lossy().into_owned(),
+            "test passphrase".into(),
+        )
+        .await
+        .expect("login");
+        core.start_sync().await.expect("sync");
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while core.inner.room(&room_id).is_err() {
+            assert!(Instant::now() < deadline, "room never synced");
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
+
+        let send = |content: serde_json::Value| {
+            let room = core.inner.room(&room_id).unwrap();
+            async move {
+                runtime::run(async move { room.send_raw("m.room.message", content).await.map(|r| r.response.event_id.to_string()) })
+                    .await
+                    .expect("send")
+            }
+        };
+        let pid = std::process::id();
+        let still = send(serde_json::json!({
+            "msgtype": "m.image", "body": format!("reel {pid}"), "url": "mxc://demo.internal/still",
+            "external_url": "https://www.instagram.com/reel/X/",
+            "com.beeper.unresolved_media": { "kind": "permanent" },
+        }))
+        .await;
+        let edit = |name: &str| {
+            let url = format!("mxc://demo.internal/{name}");
+            serde_json::json!({
+                "msgtype": "m.video", "body": format!("* reel {pid}"), "url": url,
+                "com.beeper.dont_render_edited": true,
+                "m.new_content": { "msgtype": "m.video", "body": format!("reel {pid}"), "filename": format!("{name}.mp4"),
+                                   "url": url, "info": { "mimetype": "video/mp4" } },
+                "m.relates_to": { "rel_type": "m.replace", "event_id": still },
+            })
+        };
+        // What the lookup says now: the attachment's file name and whether
+        // it's still only a preview.
+        let look = || {
+            let (core, room_id, still) = (&core, room_id.clone(), still.clone());
+            async move {
+                let item = core.current_event(room_id, still).await.expect("lookup").expect("event found");
+                let TimelineItemKind::Event(e) = item.kind else { panic!("not an event") };
+                let name = match e.body {
+                    EventBody::Image { body, .. } => format!("image {body}"),
+                    EventBody::Video { body, .. } => format!("video {body}"),
+                    other => format!("{other:?}"),
+                };
+                (name, e.unresolved_media)
+            }
+        };
+        // Up to 10 s for the server to have the edit; a stale answer stays
+        // stale, so this doesn't hide the bug it tests for.
+        let settle = |want: String| {
+            let look = &look;
+            async move {
+                let deadline = Instant::now() + Duration::from_secs(10);
+                loop {
+                    let got = look().await;
+                    if (got.0.as_str(), got.1.as_deref()) == (want.as_str(), None) || Instant::now() > deadline {
+                        return got;
+                    }
+                    tokio::time::sleep(Duration::from_millis(300)).await;
+                }
+            }
+        };
+
+        // The chat isn't open: the lookups go to the server.
+        assert!(core.inner.timelines.lock().await.is_empty(), "a live timeline is already open");
+        let before = look().await;
+        println!("before the edit: {before:?}");
+        assert_eq!(before, (format!("image reel {pid}"), Some(r#"{"kind":"permanent"}"#.to_owned())));
+        send(edit("first")).await;
+        let after = settle("video first.mp4".into()).await;
+        println!("after the edit, same session: {after:?}");
+        assert_eq!(after, ("video first.mp4".to_owned(), None));
+        assert!(core.inner.timelines.lock().await.is_empty(), "the lookup opened a live timeline");
+
+        // Open the chat: the live timeline answers, and follows a further edit.
+        let id = still.clone();
+        wait_for(&core, &room_id, Instant::now() + Duration::from_secs(30), move |e| {
+            (e.event_id()?.as_str() == id && matches!(convert_event_for_test(e).body, EventBody::Video { .. })).then_some(())
+        })
+        .await
+        .expect("the chat never showed the first edit");
+        send(edit("second")).await;
+        let id = still.clone();
+        wait_for(&core, &room_id, Instant::now() + Duration::from_secs(30), move |e| {
+            (e.event_id()?.as_str() == id
+                && matches!(convert_event_for_test(e).body, EventBody::Video { body, .. } if body == "second.mp4"))
+            .then_some(())
+        })
+        .await
+        .expect("the chat never showed the second edit");
+        let open = look().await;
+        println!("with the chat open, after a second edit: {open:?}");
+        assert_eq!(open, ("video second.mp4".to_owned(), None));
+
+        // A message the server doesn't have is None, not an error.
+        let missing = core.current_event(room_id.clone(), format!("$nosuchevent{pid}")).await.expect("lookup");
+        assert!(missing.is_none(), "{missing:?}");
+
+        core.logout().await.expect("logout");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     /// Against the live server: move the test room to Low Priority and
     /// back, checking the tag and the room's push rule each way.

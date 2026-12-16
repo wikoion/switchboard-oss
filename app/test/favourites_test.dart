@@ -72,6 +72,13 @@ void main() {
     return (container, core, server, sync);
   }
 
+  /// Waits up to five seconds for [done].
+  Future<void> eventually(bool Function() done) async {
+    for (var i = 0; i < 100 && !done(); i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
+  }
+
   bool starred(ProviderContainer c, String id) => c.read(roomListProvider)!.firstWhere((r) => r.id == id).isFavourite;
 
   test('a favourite made with no connection shows at once and reaches the server later', () {
@@ -107,14 +114,16 @@ void main() {
     final (first, _, _, _) = start([room('!a', favourite: true, order: 0.5)]);
     first.listen(roomListProvider, (_, _) {});
     first.read(pendingFavouritesProvider.notifier).set('!a', favourite: false);
-    await Future<void>.delayed(const Duration(milliseconds: 50));
     expect(starred(first, '!a'), isFalse);
+    // Saving and reloading go through the disk, which takes longer than a
+    // fixed wait on a busy machine.
+    await eventually(() => File('${dir.path}/pending.json').existsSync());
     first.dispose();
 
     final (second, core, _, _) = start([room('!a', favourite: true, order: 0.5)]);
     core.online = true;
     second.listen(roomListProvider, (_, _) {});
-    await Future<void>.delayed(const Duration(milliseconds: 50));
+    await eventually(() => !starred(second, '!a') && core.calls.isNotEmpty);
     expect(starred(second, '!a'), isFalse);
     expect(core.calls, ['!a off']);
   });

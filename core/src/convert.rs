@@ -277,62 +277,27 @@ fn is_voice(json: &str) -> bool {
         .is_some_and(|v| v["content"].get("org.matrix.msc3245.voice").is_some())
 }
 
-fn msg_like_body(kind: &MsgLikeKind, raw_json: Option<&str>) -> EventBody {
+/// A photo, with the file name and type when the event gives them, so a
+/// saved copy is named and typed after the original rather than its caption.
+fn image_body(i: &matrix_sdk::ruma::events::room::message::ImageMessageEventContent) -> EventBody {
     use matrix_sdk::ruma::events::room::MediaSource;
-    let mxc = |s: &MediaSource| match s {
-        MediaSource::Plain(u) => Some(u.to_string()),
-        MediaSource::Encrypted(f) => Some(f.url.to_string()),
-    };
+    let info = i.info.as_deref();
+    EventBody::Image {
+        body: i.body.clone(),
+        mxc: Some(match &i.source {
+            MediaSource::Plain(u) => u.to_string(),
+            MediaSource::Encrypted(f) => f.url.to_string(),
+        }),
+        width: info.and_then(|i| i.width).and_then(|w| u32::try_from(w).ok()),
+        height: info.and_then(|i| i.height).and_then(|h| u32::try_from(h).ok()),
+        filename: i.filename.clone().filter(|f| !f.trim().is_empty()),
+        mimetype: info.and_then(|i| i.mimetype.clone()),
+    }
+}
+
+fn msg_like_body(kind: &MsgLikeKind, raw_json: Option<&str>) -> EventBody {
     match kind {
-        MsgLikeKind::Message(msg) => match msg.msgtype() {
-            MessageType::Text(t) => EventBody::Text {
-                body: t.body.clone(),
-                formatted_html: crate::message_format::display_html(&t.body, t.formatted.as_ref()),
-            },
-            MessageType::Notice(n) => EventBody::Notice { body: n.body.clone() },
-            MessageType::Emote(e) => EventBody::Emote { body: e.body.clone() },
-            MessageType::Image(i) => EventBody::Image {
-                body: i.body.clone(),
-                mxc: mxc(&i.source),
-                width: i.info.as_ref().and_then(|i| i.width).and_then(|w| u32::try_from(w).ok()),
-                height: i.info.as_ref().and_then(|i| i.height).and_then(|h| u32::try_from(h).ok()),
-            },
-            MessageType::Video(v) => {
-                let info = v.info.as_deref();
-                EventBody::Video {
-                    body: v.filename.clone().unwrap_or_else(|| v.body.clone()),
-                    mxc: mxc(&v.source),
-                    mimetype: info.and_then(|i| i.mimetype.clone()),
-                    size: info.and_then(|i| i.size).map(|s| i64::from(s)),
-                    duration_ms: info.and_then(|i| i.duration).map(|d| d.as_millis() as i64),
-                    width: info.and_then(|i| i.width).and_then(|w| u32::try_from(w).ok()),
-                    height: info.and_then(|i| i.height).and_then(|h| u32::try_from(h).ok()),
-                    thumbnail_mxc: info.and_then(|i| i.thumbnail_source.as_ref()).and_then(mxc),
-                }
-            }
-            MessageType::Audio(a) => {
-                let info = a.info.as_deref();
-                EventBody::Audio {
-                    body: a.filename.clone().unwrap_or_else(|| a.body.clone()),
-                    mxc: mxc(&a.source),
-                    mimetype: info.and_then(|i| i.mimetype.clone()),
-                    size: info.and_then(|i| i.size).map(|s| i64::from(s)),
-                    duration_ms: info.and_then(|i| i.duration).map(|d| d.as_millis() as i64),
-                    is_voice: raw_json.is_some_and(is_voice),
-                }
-            }
-            MessageType::File(f) => {
-                let info = f.info.as_deref();
-                EventBody::File {
-                    name: f.filename.clone().unwrap_or_else(|| f.body.clone()),
-                    mxc: mxc(&f.source),
-                    mimetype: info.and_then(|i| i.mimetype.clone()),
-                    size: info.and_then(|i| i.size).map(|s| i64::from(s)),
-                }
-            }
-            MessageType::Location(l) => EventBody::Location { body: l.body.clone() },
-            other => EventBody::Unsupported { description: other.body().to_owned() },
-        },
+        MsgLikeKind::Message(msg) => message_body(msg.msgtype(), raw_json),
         MsgLikeKind::Sticker(s) => EventBody::Sticker {
             body: s.content().body.clone(),
             mxc: match &s.content().source {
@@ -347,6 +312,131 @@ fn msg_like_body(kind: &MsgLikeKind, raw_json: Option<&str>) -> EventBody {
         MsgLikeKind::Other(o) => EventBody::Unsupported { description: o.event_type().to_string() },
         MsgLikeKind::LiveLocation(_) => EventBody::Location { body: "Live location".to_owned() },
     }
+}
+
+/// An `m.room.message`'s body; `raw_json` is the event's, for keys the
+/// message type doesn't model.
+fn message_body(msgtype: &MessageType, raw_json: Option<&str>) -> EventBody {
+    use matrix_sdk::ruma::events::room::MediaSource;
+    let mxc = |s: &MediaSource| match s {
+        MediaSource::Plain(u) => Some(u.to_string()),
+        MediaSource::Encrypted(f) => Some(f.url.to_string()),
+    };
+    match msgtype {
+        MessageType::Text(t) => EventBody::Text {
+            body: t.body.clone(),
+            formatted_html: crate::message_format::display_html(&t.body, t.formatted.as_ref()),
+        },
+        MessageType::Notice(n) => EventBody::Notice { body: n.body.clone() },
+        MessageType::Emote(e) => EventBody::Emote { body: e.body.clone() },
+        MessageType::Image(i) => image_body(i),
+        MessageType::Video(v) => {
+            let info = v.info.as_deref();
+            EventBody::Video {
+                body: v.filename.clone().unwrap_or_else(|| v.body.clone()),
+                mxc: mxc(&v.source),
+                mimetype: info.and_then(|i| i.mimetype.clone()),
+                size: info.and_then(|i| i.size).map(|s| i64::from(s)),
+                duration_ms: info.and_then(|i| i.duration).map(|d| d.as_millis() as i64),
+                width: info.and_then(|i| i.width).and_then(|w| u32::try_from(w).ok()),
+                height: info.and_then(|i| i.height).and_then(|h| u32::try_from(h).ok()),
+                thumbnail_mxc: info.and_then(|i| i.thumbnail_source.as_ref()).and_then(mxc),
+            }
+        }
+        MessageType::Audio(a) => {
+            let info = a.info.as_deref();
+            EventBody::Audio {
+                body: a.filename.clone().unwrap_or_else(|| a.body.clone()),
+                mxc: mxc(&a.source),
+                mimetype: info.and_then(|i| i.mimetype.clone()),
+                size: info.and_then(|i| i.size).map(|s| i64::from(s)),
+                duration_ms: info.and_then(|i| i.duration).map(|d| d.as_millis() as i64),
+                is_voice: raw_json.is_some_and(is_voice),
+            }
+        }
+        MessageType::File(f) => {
+            let info = f.info.as_deref();
+            EventBody::File {
+                name: f.filename.clone().unwrap_or_else(|| f.body.clone()),
+                mxc: mxc(&f.source),
+                mimetype: info.and_then(|i| i.mimetype.clone()),
+                size: info.and_then(|i| i.size).map(|s| i64::from(s)),
+            }
+        }
+        MessageType::Location(l) => EventBody::Location { body: l.body.clone() },
+        other => EventBody::Unsupported { description: other.body().to_owned() },
+    }
+}
+
+/// A message read from the server rather than from a timeline: `original`
+/// is its event's JSON and `edits` its `m.replace` events' JSON, newest
+/// first. The newest edit by the original's sender, of the same type, is
+/// applied, as a timeline would. Only what the events say is filled in:
+/// no sender name or avatar, reactions, reply, receipts or thread summary,
+/// and it can't be replied to or edited from here.
+pub(crate) fn fetched_item<'a>(
+    original: &str,
+    edits: impl IntoIterator<Item = &'a str>,
+    own: &UserId,
+) -> Option<TimelineItem> {
+    use matrix_sdk::ruma::events::room::message::RoomMessageEventContentWithoutRelation;
+    use serde_json::Value;
+    let ev: Value = serde_json::from_str(original).ok()?;
+    let event_id = ev["event_id"].as_str()?.to_owned();
+    let sender = ev["sender"].as_str()?.to_owned();
+    let event_type = ev["type"].as_str().unwrap_or_default();
+    let redacted = ev["unsigned"]["redacted_because"].is_object();
+    let edit = if redacted {
+        None
+    } else {
+        edits.into_iter().find(|json| {
+            serde_json::from_str::<Value>(json).is_ok_and(|e| {
+                let relation = &e["content"]["m.relates_to"];
+                e["sender"] == ev["sender"]
+                    && e["type"] == ev["type"]
+                    && relation["rel_type"] == "m.replace"
+                    && relation["event_id"] == ev["event_id"]
+                    && e["content"]["m.new_content"].is_object()
+            })
+        })
+    };
+    let latest_json = edit.unwrap_or(original);
+    let latest = latest_content(latest_json).unwrap_or(Value::Null);
+    let body = match event_type {
+        _ if redacted => EventBody::Redacted,
+        "m.room.message" => match serde_json::from_value::<RoomMessageEventContentWithoutRelation>(latest.clone()) {
+            Ok(content) => message_body(&content.msgtype, Some(original)),
+            Err(_) => EventBody::Unsupported { description: event_type.to_owned() },
+        },
+        "m.room.encrypted" => EventBody::Encrypted,
+        other => EventBody::Unsupported { description: other.to_owned() },
+    };
+    let quiet_edit =
+        serde_json::from_str::<Value>(latest_json).is_ok_and(|v| v["content"]["com.beeper.dont_render_edited"] == true);
+    let relation = &ev["content"]["m.relates_to"];
+    let item = EventItem {
+        event_id: Some(event_id.clone()),
+        transaction_id: None,
+        can_reply: false,
+        can_edit: false,
+        is_own: sender == own.as_str(),
+        sender,
+        sender_name: None,
+        sender_avatar_mxc: None,
+        timestamp_ms: ev["origin_server_ts"].as_i64().unwrap_or_default(),
+        body,
+        send_state: SendState::Sent,
+        reactions: vec![],
+        reply_to: None,
+        is_edited: edit.is_some() && !quiet_edit,
+        read_by: vec![],
+        link_preview: beeper_link_preview(latest_json),
+        unresolved_media: latest.get("com.beeper.unresolved_media").map(|v| v.to_string()),
+        external_url: latest["external_url"].as_str().map(str::to_owned),
+        thread: None,
+        thread_root: relation["event_id"].as_str().filter(|_| relation["rel_type"] == "m.thread").map(str::to_owned),
+    };
+    Some(TimelineItem { unique_id: event_id, kind: TimelineItemKind::Event(item) })
 }
 
 #[cfg(test)]
@@ -371,6 +461,80 @@ pub(crate) fn send_status(json: &str) -> Option<EventBody> {
     };
     let message = c["message"].as_str().filter(|m| !m.is_empty()).map(str::to_owned);
     Some(EventBody::SendStatus { for_event_id, status, message })
+}
+
+/// What a bridged room takes of one message type: one entry of the `file`
+/// part of its `com.beeper.room_features`, decoded field for field as
+/// mautrix's `FileFeatures` (maunium.net/go/mautrix event/capabilities.go)
+/// declares it. Zero and absent mean the same, as mautrix omits zero values.
+///
+/// Fields this doesn't know are kept in `unknown` rather than dropped, so a
+/// limit a newer bridge declares is seen as a limit that can't be checked,
+/// never as no limit.
+#[derive(Clone, Debug, Default, PartialEq, serde::Deserialize)]
+pub(crate) struct FileFeatures {
+    /// Support level by MIME type, which may be `type/*` or `*/*`. Levels
+    /// follow mautrix: 2 full, 1 partial, 0 unsupported with a fallback, -1
+    /// dropped, -2 rejected. With no list, no type is supported.
+    #[serde(default)]
+    pub mime_types: Option<std::collections::HashMap<String, i64>>,
+    /// Whether a caption can go with the file, and how long.
+    #[serde(default)]
+    pub caption: Option<i64>,
+    #[serde(default)]
+    pub max_caption_length: Option<i64>,
+    /// The largest file, in bytes.
+    #[serde(default)]
+    pub max_size: Option<i64>,
+    /// The largest width and height, in pixels.
+    #[serde(default)]
+    pub max_width: Option<i64>,
+    #[serde(default)]
+    pub max_height: Option<i64>,
+    /// The longest audio or video, in whole seconds. Unlike the others, a
+    /// zero here is a limit: mautrix keeps it as a pointer.
+    #[serde(default)]
+    pub max_duration: Option<i64>,
+    /// The view-once kinds the network takes.
+    #[serde(default)]
+    pub view_limited_types: Option<Vec<serde_json::Value>>,
+    #[serde(flatten)]
+    pub unknown: std::collections::BTreeMap<String, serde_json::Value>,
+}
+
+impl FileFeatures {
+    /// The support level for a file sent as `mime`, looked up as mautrix's
+    /// `GetMimeSupport` does: the exact type, then without parameters, then
+    /// `type/*`, then `*/*`; a type not listed is rejected (-2).
+    pub fn mime_level(&self, mime: &str) -> i64 {
+        const REJECTED: i64 = -2;
+        let Some(types) = &self.mime_types else { return REJECTED };
+        let essence = mime.split(';').next().unwrap_or("").trim();
+        let general = mime.find('/').filter(|&i| i > 0).map(|i| format!("{}/*", &mime[..i]));
+        types
+            .get(mime)
+            .or_else(|| (essence != mime).then(|| types.get(essence)).flatten())
+            .or_else(|| general.and_then(|g| types.get(&g)))
+            .or_else(|| types.get("*/*"))
+            .copied()
+            .unwrap_or(REJECTED)
+    }
+}
+
+/// Decodes the `file` part of `com.beeper.room_features` state content,
+/// keyed by msgtype (`m.image`, `m.video`, ...). None when the record
+/// can't be decoded: the content isn't an object, or any entry has a field
+/// of the wrong type, as mautrix itself would fail to read it.
+pub(crate) fn room_file_features(json: &str) -> Option<std::collections::HashMap<String, FileFeatures>> {
+    let v: serde_json::Value = serde_json::from_str(json).ok()?;
+    let c = v.get("content").unwrap_or(&v);
+    if !c.is_object() {
+        return None;
+    }
+    match c.get("file") {
+        None | Some(serde_json::Value::Null) => Some(Default::default()),
+        Some(files) => serde_json::from_value(files.clone()).ok(),
+    }
 }
 
 /// Reads `com.beeper.room_features` state content.
@@ -431,6 +595,51 @@ mod tests {
     }
 
     #[test]
+    fn a_fetched_stand_in_takes_its_senders_newest_edit() {
+        let own = matrix_sdk::ruma::user_id!("@alex:demo.internal");
+        let still = r#"{"type":"m.room.message","event_id":"$reel","sender":"@bridge:demo.internal","origin_server_ts":1700000000000,"content":{"msgtype":"m.image","body":"reel","url":"mxc://a/still","external_url":"https://www.instagram.com/reel/X/","com.beeper.unresolved_media":{"kind":"permanent"}}}"#;
+        let edit = |id: &str, sender: &str, name: &str, quiet: bool| {
+            format!(
+                r#"{{"type":"m.room.message","event_id":"{id}","sender":"{sender}","origin_server_ts":1700000060000,"content":{{"msgtype":"m.video","body":"* reel","url":"mxc://a/{name}","com.beeper.dont_render_edited":{quiet},"m.new_content":{{"msgtype":"m.video","body":"reel","filename":"{name}.mp4","url":"mxc://a/{name}","info":{{"mimetype":"video/mp4"}}}},"m.relates_to":{{"rel_type":"m.replace","event_id":"$reel"}}}}}}"#
+            )
+        };
+        let event = |item: TimelineItem| match item.kind {
+            TimelineItemKind::Event(e) => e,
+            other => panic!("{other:?}"),
+        };
+
+        // Not edited yet: the still, flagged as only a preview.
+        let e = event(fetched_item(still, [], own).unwrap());
+        assert!(matches!(&e.body, EventBody::Image { mxc: Some(m), .. } if m == "mxc://a/still"), "{:?}", e.body);
+        assert_eq!(e.unresolved_media.as_deref(), Some(r#"{"kind":"permanent"}"#));
+        assert_eq!(e.external_url.as_deref(), Some("https://www.instagram.com/reel/X/"));
+        assert_eq!(e.event_id.as_deref(), Some("$reel"));
+        assert!(!e.is_own && !e.is_edited);
+
+        // The newest edit by the same sender wins; someone else's is ignored.
+        let older = edit("$e1", "@bridge:demo.internal", "older", true);
+        let newer = edit("$e2", "@bridge:demo.internal", "newer", true);
+        let other = edit("$e3", "@mallory:demo.internal", "other", false);
+        let e = event(fetched_item(still, [other.as_str(), newer.as_str(), older.as_str()], own).unwrap());
+        match &e.body {
+            EventBody::Video { body, mxc: Some(m), mimetype: Some(t), .. } => {
+                assert_eq!((body.as_str(), m.as_str(), t.as_str()), ("newer.mp4", "mxc://a/newer", "video/mp4"));
+            }
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(e.unresolved_media, None);
+        assert_eq!(e.external_url, None);
+        assert!(!e.is_edited, "the bridge asked for no edited mark");
+        let loud = edit("$e4", "@bridge:demo.internal", "loud", false);
+        assert!(event(fetched_item(still, [loud.as_str()], own).unwrap()).is_edited);
+
+        // A deleted message stays deleted, whatever was edited into it.
+        let gone = r#"{"type":"m.room.message","event_id":"$reel","sender":"@bridge:demo.internal","origin_server_ts":1,"content":{},"unsigned":{"redacted_because":{"type":"m.room.redaction"}}}"#;
+        assert!(matches!(event(fetched_item(gone, [newer.as_str()], own).unwrap()).body, EventBody::Redacted));
+        assert!(fetched_item("{}", [], own).is_none());
+    }
+
+    #[test]
     fn reads_unresolved_media_until_an_edit_resolves_it() {
         let reel = r#"{"content":{"msgtype":"m.image","body":"reel","external_url":"https://www.instagram.com/reel/X/","com.beeper.unresolved_media":{"kind":"permanent"}}}"#;
         let c = latest_content(reel).unwrap();
@@ -438,6 +647,32 @@ mod tests {
         assert_eq!(c["external_url"], "https://www.instagram.com/reel/X/");
         let edit = r#"{"content":{"msgtype":"m.video","body":"* reel","m.new_content":{"msgtype":"m.video","body":"reel","url":"mxc://a/b"},"com.beeper.unresolved_media":{"kind":"permanent"}}}"#;
         assert!(latest_content(edit).unwrap().get("com.beeper.unresolved_media").is_none());
+    }
+
+    #[test]
+    fn keeps_a_photos_file_name_and_type() {
+        use matrix_sdk::ruma::events::room::message::ImageMessageEventContent;
+        let captioned: ImageMessageEventContent = serde_json::from_str(
+            r#"{"msgtype":"m.image","body":"Sunset at the pier","filename":"IMG_1.png","url":"mxc://x/1","info":{"mimetype":"image/png","w":800,"h":600}}"#,
+        )
+        .unwrap();
+        match image_body(&captioned) {
+            EventBody::Image { body, mxc, width, height, filename, mimetype } => {
+                assert_eq!(body, "Sunset at the pier");
+                assert_eq!(mxc.as_deref(), Some("mxc://x/1"));
+                assert_eq!((width, height), (Some(800), Some(600)));
+                assert_eq!(filename.as_deref(), Some("IMG_1.png"));
+                assert_eq!(mimetype.as_deref(), Some("image/png"));
+            }
+            other => panic!("{other:?}"),
+        }
+        // Older events have neither; the app then reads the file itself.
+        let bare: ImageMessageEventContent =
+            serde_json::from_str(r#"{"msgtype":"m.image","body":"photo","url":"mxc://x/2"}"#).unwrap();
+        match image_body(&bare) {
+            EventBody::Image { filename, mimetype, .. } => assert_eq!((filename, mimetype), (None, None)),
+            other => panic!("{other:?}"),
+        }
     }
 
     #[test]
@@ -453,5 +688,52 @@ mod tests {
         let bare = room_features(r#"{"content":{"edit":-2}}"#).unwrap();
         assert_eq!(bare.edit, -2);
         assert!(!bare.images);
+    }
+
+    #[test]
+    fn decodes_every_declared_file_limit() {
+        // Every field of mautrix's FileFeatures, as a bridge sends it.
+        let json = r#"{"content":{"file":{"m.video":{"mime_types":{"video/mp4":2,"video/*":1},"caption":2,"max_caption_length":1024,"max_size":16777216,"max_width":1920,"max_height":1080,"max_duration":30,"view_limited_types":[{"type":"view_once"}]}}}}"#;
+        let video = &room_file_features(json).unwrap()["m.video"];
+        assert_eq!(
+            (video.caption, video.max_caption_length, video.max_size),
+            (Some(2), Some(1024), Some(16_777_216))
+        );
+        assert_eq!((video.max_width, video.max_height, video.max_duration), (Some(1920), Some(1080), Some(30)));
+        assert_eq!(video.view_limited_types.as_ref().map(Vec::len), Some(1));
+        assert!(video.unknown.is_empty(), "{:?}", video.unknown);
+
+        // A field mautrix doesn't (yet) declare is kept, not dropped.
+        let newer = room_file_features(r#"{"file":{"m.image":{"mime_types":{"image/*":2},"max_frames":1}}}"#).unwrap();
+        assert_eq!(newer["m.image"].unknown.get("max_frames"), Some(&serde_json::json!(1)));
+        // Absent and null read the same.
+        let bare = room_file_features(r#"{"file":{"m.image":{"max_size":null}}}"#).unwrap();
+        assert_eq!(bare["m.image"], FileFeatures::default());
+
+        assert!(room_file_features(r#"{"content":{"edit":2}}"#).unwrap().is_empty());
+        assert!(room_file_features(r#"{"content":{"file":null}}"#).unwrap().is_empty());
+        assert!(room_file_features("not json").is_none());
+        assert!(room_file_features(r#"{"content":[]}"#).is_none());
+        // A field of the wrong type makes the record unreadable, not unlimited.
+        assert!(room_file_features(r#"{"file":{"m.video":{"max_duration":"30s"}}}"#).is_none());
+        assert!(room_file_features(r#"{"file":{"m.video":{"max_size":1.5}}}"#).is_none());
+        assert!(room_file_features(r#"{"file":{"m.video":[]}}"#).is_none());
+    }
+
+    #[test]
+    fn mime_levels_are_looked_up_as_mautrix_does() {
+        let files = room_file_features(
+            r#"{"file":{"m.image":{"mime_types":{"image/jpeg":2,"image/png":-1,"image/*":1}},"m.file":{"mime_types":{"*/*":2}},"m.audio":{}}}"#,
+        )
+        .unwrap();
+        let image = &files["m.image"];
+        assert_eq!(image.mime_level("image/jpeg"), 2);
+        assert_eq!(image.mime_level("image/jpeg; q=1"), 2, "parameters stripped");
+        assert_eq!(image.mime_level("image/png"), -1, "an exact entry beats type/*");
+        assert_eq!(image.mime_level("image/gif"), 1, "type/*");
+        assert_eq!(image.mime_level("video/mp4"), -2, "not listed: rejected");
+        assert_eq!(image.mime_level("IMAGE/JPEG"), -2, "case-sensitive, as mautrix's map is");
+        assert_eq!(files["m.file"].mime_level("application/pdf"), 2, "*/*");
+        assert_eq!(files["m.audio"].mime_level("audio/ogg"), -2, "no list: nothing supported");
     }
 }

@@ -3,6 +3,7 @@
 
     seed.py chats HOMESERVER_URL DOMAIN OWNER AS_TOKEN PENDING_FILE
     seed.py unread HOMESERVER_URL DOMAIN OWNER AS_TOKEN PENDING_FILE
+    seed.py media HOMESERVER_URL DOMAIN OWNER AS_TOKEN OUT_FILE
 
 Every person, number and message here is made up. Contacts are registered
 as the appservice's ghost users and chats carry `m.bridge` state naming a
@@ -15,7 +16,18 @@ today (the screenshots' status bar says 9:41).
 them in PENDING_FILE; `unread` sends them. The app counts unread messages
 from the events it has, and a first sync brings only each chat's newest, so
 send the unread ones while the app is running and synced.
+
+`media` makes a separate "Saved media" chat for testing saving photos and
+videos (integration_test/media_download_test.dart): a captioned PNG and a
+short H.264 MP4 from integration_test/fixtures, uploaded as real originals
+with different pictures as their thumbnails, plus a photo whose original
+isn't on the server, one whose type can't be told and a WebM video, which
+Photos on iOS doesn't take. It
+writes the room and what to expect to OUT_FILE as JSON.
 """
+
+import hashlib
+import os
 
 import io
 import json
@@ -142,8 +154,8 @@ def emoji_avatar(emoji, colour):
     return out.getvalue()
 
 
-def upload(png, name):
-    r = call("POST", "/_matrix/media/v3/upload", raw=png, content_type="image/png",
+def upload(data, name, content_type="image/png"):
+    r = call("POST", "/_matrix/media/v3/upload", raw=data, content_type=content_type,
              as_user=ME, query={"filename": name})
     return r["content_uri"]
 
@@ -352,6 +364,59 @@ def seed_chats():
         json.dump(pending, f)
 
 
+FIXTURES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "integration_test", "fixtures")
+
+
+def fixture(name):
+    with open(os.path.join(FIXTURES, name), "rb") as f:
+        return f.read()
+
+
+def seed_media(out):
+    """The "Saved media" chat; see the module docstring."""
+    register_people()
+    room = create_chat({"key": "saved-media", "name": "Saved media", "network": "matrix", "members": ["iris"]})
+    png, mp4 = fixture("pier.png"), fixture("harbour.mp4")
+    pier_thumb = upload(fixture("pier-thumb.png"), "pier-thumb.png")
+    harbour_thumb = upload(fixture("harbour-thumb.png"), "harbour-thumb.png")
+    thumb_info = {"mimetype": "image/png", "w": 32, "h": 24}
+    # Wide and short, so all five fit on a phone screen with little scrolling.
+    small = {"w": 400, "h": 100}
+    webm = fixture("clip.webm")
+    events = [
+        ("webm", {"msgtype": "m.video", "body": "Screen recording", "filename": "clip.webm",
+                  "url": upload(webm, "clip.webm", "video/webm"),
+                  "info": {"mimetype": "video/webm", "size": len(webm), "duration": 1000, **small}}),
+        ("unknown", {"msgtype": "m.image", "body": "Mystery attachment",
+                     "url": upload(b"neither a photo nor a video\n" * 8, "mystery", "application/octet-stream"),
+                     "info": small}),
+        ("missing", {"msgtype": "m.image", "body": "Lost photo", "filename": "lost.png",
+                     "url": f"mxc://{DOMAIN}/NoSuchOriginalHere",
+                     "info": {"mimetype": "image/png", "thumbnail_url": pier_thumb, "thumbnail_info": thumb_info,
+                              **small}}),
+        ("video", {"msgtype": "m.video", "body": "Harbour at dusk", "filename": "harbour.mp4",
+                   "url": upload(mp4, "harbour.mp4", "video/mp4"),
+                   "info": {"mimetype": "video/mp4", "size": len(mp4), "w": 160, "h": 120, "duration": 3000,
+                            "thumbnail_url": harbour_thumb, "thumbnail_info": thumb_info}}),
+        ("photo", {"msgtype": "m.image", "body": "Sunset at the pier", "filename": "pier.png",
+                   "url": upload(png, "pier.png"),
+                   "info": {"mimetype": "image/png", "size": len(png), "w": 64, "h": 48,
+                            "thumbnail_url": pier_thumb, "thumbnail_info": thumb_info}}),
+    ]
+    start = ts(0, "09:00") - len(events) * 60_000
+    ids = {key: send(room, "iris", start + i * 60_000, content) for i, (key, content) in enumerate(events)}
+    receipt(room, "me", ids["photo"])
+    expected = {
+        "room": room,
+        "events": ids,
+        "photo": {"name": "pier.png", "sha256": hashlib.sha256(png).hexdigest(), "size": len(png)},
+        "video": {"name": "harbour.mp4", "sha256": hashlib.sha256(mp4).hexdigest(), "size": len(mp4)},
+    }
+    with open(out, "w") as f:
+        json.dump(expected, f, indent=2)
+    print(f"  {'Saved media':<20} {'Matrix':<10} {room}")
+
+
 def send_unread():
     with open(PENDING) as f:
         pending = json.load(f)
@@ -361,4 +426,7 @@ def send_unread():
 
 
 if __name__ == "__main__":
-    {"chats": seed_chats, "unread": send_unread}[MODE]()
+    if MODE == "media":
+        seed_media(PENDING)
+    else:
+        {"chats": seed_chats, "unread": send_unread}[MODE]()
