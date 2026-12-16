@@ -12,7 +12,7 @@
 use std::borrow::Cow;
 
 use matrix_sdk::ruma::events::room::message::{FormattedBody, TextMessageEventContent};
-use pulldown_cmark::{CodeBlockKind, CowStr, Event, Options, Parser, Tag, TagEnd};
+use pulldown_cmark::{CodeBlockKind, CowStr, Event, LinkType, Options, Parser, Tag, TagEnd};
 
 /// The options Ruma's own formatter uses, plus `$…$` and `$$…$$`.
 const OPTIONS: Options = Options::ENABLE_TABLES
@@ -241,6 +241,74 @@ fn escape(s: &str) -> String {
     out
 }
 
+/// Whether `start..end` of a composer draft, in UTF-16 code units as Dart
+/// counts them, is prose to the Markdown grammar the draft is sent with:
+/// covered by text, and not in fenced or indented code, a code span, a link
+/// destination or definition, an autolink, HTML or an equation. Containers
+/// such as quotes and lists are parsed as they are when the message goes
+/// out, so a fence inside a quote protects its lines. An offset that is out
+/// of range or splits a character counts as not prose.
+pub(crate) fn prose_at(text: &str, start: usize, end: usize) -> bool {
+    let (Some(start), Some(end)) = (byte_offset(text, start), byte_offset(text, end)) else {
+        return false;
+    };
+    if start >= end {
+        return false;
+    }
+    // The first byte of the range not yet seen inside prose text.
+    let mut seen = start;
+    // For each open element, whether text in it is literal.
+    let mut literal: Vec<bool> = Vec::new();
+    for (event, range) in Parser::new_ext(text, OPTIONS).into_offset_iter() {
+        match event {
+            Event::Start(tag) => {
+                let inside = literal.last().copied().unwrap_or(false);
+                literal.push(inside || literal_tag(&tag));
+            }
+            Event::End(_) => {
+                literal.pop();
+            }
+            Event::Text(_) if !literal.last().copied().unwrap_or(false) => {
+                if range.start <= seen && seen < range.end {
+                    seen = range.end;
+                }
+            }
+            _ => {}
+        }
+        if seen >= end {
+            return true;
+        }
+    }
+    false
+}
+
+/// Elements whose text is shown or sent as written.
+fn literal_tag(tag: &Tag) -> bool {
+    matches!(
+        tag,
+        Tag::CodeBlock(_)
+            | Tag::HtmlBlock
+            | Tag::MetadataBlock(_)
+            | Tag::Link { link_type: LinkType::Autolink | LinkType::Email, .. }
+    )
+}
+
+/// The byte offset of a UTF-16 offset into `text`, if it falls between
+/// characters.
+fn byte_offset(text: &str, utf16: usize) -> Option<usize> {
+    let mut units = 0;
+    for (i, c) in text.char_indices() {
+        if units == utf16 {
+            return Some(i);
+        }
+        units += c.len_utf16();
+        if units > utf16 {
+            return None;
+        }
+    }
+    (units == utf16).then_some(text.len())
+}
+
 /// Presentation HTML for a received message that has only a plain body:
 /// its explicit equations and fenced code blocks become the same elements
 /// as in formatted messages, and everything else is shown exactly as it
@@ -391,6 +459,69 @@ mod tests {
         assert_eq!(html, r#"Pay $5 for <span data-mx-maths="x^2"><code>x^2</code></span> and $10 later"#);
         // Arithmetic that starts with a number is still an equation.
         assert!(formatted("$2x + 3y = 10 \\cdot 3$").unwrap().contains("data-mx-maths=\"2x + 3y = 10 \\cdot 3\""));
+    }
+
+    /// `prose_at` for the first `:joy:` in `text`.
+    fn joy_is_prose(text: &str) -> bool {
+        let at = text.find(":joy:").expect("a :joy: in the draft");
+        let start = text[..at].encode_utf16().count();
+        prose_at(text, start, start + 5)
+    }
+
+    #[test]
+    fn message_format_prose_at_takes_text_in_containers() {
+        for text in [
+            ":joy:",
+            "so funny :joy:",
+            "> quoted :joy:",
+            "- item :joy:",
+            "> - nested :joy:",
+            "*stressed :joy:*",
+            "[label :joy:](https://example.com)",
+            "a :smiley_cat: :joy:",
+            "\u{1F602}\u{1F44D}\u{1F3FD} :joy:",
+            "```\ncode\n```\n:joy:",
+            "> ~~~\n> code\n> ~~~\n> :joy:",
+            "`x` :joy:",
+        ] {
+            assert!(joy_is_prose(text), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn message_format_prose_at_refuses_code_links_and_equations() {
+        for text in [
+            "`a :joy:`",
+            "``a ` :joy:``",
+            "```\n:joy:",
+            "```\n:joy:\n```",
+            "~~~\n:joy:",
+            "> ~~~\n> :joy:",
+            ">~~~\n>:joy:",
+            "- ```\n  :joy:",
+            "1. > ~~~\n   > :joy:",
+            "    :joy:",
+            "text\n\n    :joy:",
+            "[a](https://x.y/:joy:)",
+            "[a](<https://x.y/ :joy:>)",
+            "[a]: https://x.y/:joy:",
+            "<https://x.y/:joy:>",
+            "<div>\n:joy:\n</div>",
+            "$x :joy:$",
+            "$$\n:joy:\n$$",
+        ] {
+            assert!(!joy_is_prose(text), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn message_format_prose_at_counts_utf16_and_refuses_bad_ranges() {
+        let text = "\u{1F602} :joy:";
+        assert!(prose_at(text, 3, 8));
+        // Inside the surrogate pair, past the end, or empty.
+        assert!(!prose_at(text, 1, 8));
+        assert!(!prose_at(text, 3, 9));
+        assert!(!prose_at(text, 3, 3));
     }
 
     #[test]

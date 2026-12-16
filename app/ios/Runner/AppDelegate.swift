@@ -1,4 +1,6 @@
 import Flutter
+import ImageIO
+import Photos
 import UIKit
 import UserNotifications
 
@@ -20,6 +22,8 @@ import UserNotifications
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
     UNUserNotificationCenter.current().delegate = self
+    // Before Flutter starts, while the Matrix store is closed.
+    StoreMigration.prepare()
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
 
@@ -28,6 +32,9 @@ import UserNotifications
     if let callsRegistrar = engineBridge.pluginRegistry.registrar(forPlugin: "SwitchboardCalls") {
       calls.attach(to: callsRegistrar.messenger(), textures: callsRegistrar.textures())
       callsRegistrar.register(CallVideoFactory(bridge: calls), withId: "switchboard/call-video")
+    }
+    if let photosRegistrar = engineBridge.pluginRegistry.registrar(forPlugin: "SwitchboardPhotos") {
+      PhotoImport.attach(to: photosRegistrar.messenger())
     }
     guard let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "SwitchboardPush") else { return }
     let channel = FlutterMethodChannel(name: "switchboard/push", binaryMessenger: registrar.messenger())
@@ -38,6 +45,17 @@ import UserNotifications
         self.register(result)
       case "shareSession":
         SharedSession.store(call.arguments as? String)
+        result(nil)
+      case "shareStore":
+        // The Share extension's credentials, once the session has restored
+        // from the store in the App Group; nil clears them.
+        if let args = call.arguments as? [String: String], let session = args["session"],
+          let passphrase = args["passphrase"], StoreMigration.usesGroupStore, let dir = AppGroup.matrixStore
+        {
+          ShareCredentials.store(sessionJson: session, passphrase: passphrase, storeDir: dir.path)
+        } else {
+          ShareCredentials.clear()
+        }
         result(nil)
       case "pushKey":
         // The key the server seals each push's message with, as base64.
@@ -168,5 +186,70 @@ import UserNotifications
       }
     }
     completionHandler()
+  }
+}
+
+/// "switchboard/photos": adds a downloaded photo or video to the Photos
+/// library. Gal does the add-only permission check; this does the import,
+/// because Gal force-unwraps the request PhotoKit returns for a file it
+/// can't read, which crashes the app instead of failing the save.
+enum PhotoImport {
+  static func attach(to messenger: FlutterBinaryMessenger) {
+    let channel = FlutterMethodChannel(name: "switchboard/photos", binaryMessenger: messenger)
+    channel.setMethodCallHandler { call, result in
+      guard call.method == "import",
+            let args = call.arguments as? [String: Any],
+            let path = args["path"] as? String,
+            let video = args["video"] as? Bool
+      else {
+        result(FlutterMethodNotImplemented)
+        return
+      }
+      add(URL(fileURLWithPath: path), video: video, name: args["name"] as? String, result: result)
+    }
+  }
+
+  /// Answers once PhotoKit has committed the asset, or with "rejected"
+  /// and PhotoKit's reason, or "unreadable" for a photo that doesn't
+  /// decode. The caller deletes the file afterwards.
+  private static func add(_ url: URL, video: Bool, name: String?, result: @escaping FlutterResult) {
+    // PhotoKit takes a damaged photo whose first bytes look right, and it
+    // then sits in the library as an item that won't open.
+    if !video && !decodes(url) {
+      result(FlutterError(code: "unreadable", message: "The photo doesn't decode", details: nil))
+      return
+    }
+    PHPhotoLibrary.shared().performChanges({
+      let options = PHAssetResourceCreationOptions()
+      options.originalFilename = name
+      PHAssetCreationRequest.forAsset()
+        .addResource(with: video ? .video : .photo, fileURL: url, options: options)
+    }) { saved, error in
+      DispatchQueue.main.async {
+        if saved {
+          result(nil)
+        } else {
+          result(FlutterError(
+            code: "rejected",
+            message: error?.localizedDescription ?? "Photos didn't accept the file",
+            details: (error as NSError?).map { "\($0.domain) \($0.code)" }))
+        }
+      }
+    }
+  }
+
+  /// Whether the photo at `url` decodes: a small thumbnail of it, made
+  /// from the image itself, forces a full decode.
+  private static func decodes(_ url: URL) -> Bool {
+    guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+          CGImageSourceGetStatus(source) == .statusComplete,
+          CGImageSourceGetCount(source) > 0
+    else { return false }
+    let options: [CFString: Any] = [
+      kCGImageSourceCreateThumbnailFromImageAlways: true,
+      kCGImageSourceThumbnailMaxPixelSize: 64,
+      kCGImageSourceShouldCacheImmediately: true,
+    ]
+    return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) != nil
   }
 }

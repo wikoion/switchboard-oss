@@ -31,3 +31,16 @@ where
 {
     RUNTIME.spawn(fut);
 }
+
+/// Runs `fut` on the core runtime and blocks this thread until it's done.
+/// For callers outside any async runtime: the Share extension's C calls.
+pub(crate) fn block_on<F, T>(fut: F) -> T
+where
+    F: Future<Output = T> + Send + 'static,
+    T: Send + 'static,
+{
+    match RUNTIME.block_on(RUNTIME.spawn(fut)) {
+        Ok(v) => v,
+        Err(e) => std::panic::resume_unwind(e.into_panic()),
+    }
+}

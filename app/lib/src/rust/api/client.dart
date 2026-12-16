@@ -9,7 +9,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 import 'types.dart';
 
-// These functions are ignored because they are not marked as `pub`: `archived_at`, `dm_avatar`, `edited_message_ts`, `favourite_order`, `fetch_room_state`, `fill_gap`, `focused_timeline`, `is_message`, `item_id`, `matrix_client`, `member`, `mentions_of`, `network_key`, `network`, `note_to_self_room`, `open_index`, `opened_threads`, `parse_bridge_state`, `read_if_no_messages`, `read_room_state`, `read_to_newest`, `room_diff`, `room`, `round_avatar`, `save_network`, `saved_network`, `send_handle`, `server_state`, `shown_in_chat`, `space_child`, `store_path`, `stored_bridge_state`, `stream_hub_events`, `stream_timeline`, `summaries`, `summary`, `sync`, `thread_timeline`, `timeline_diff`, `timeline_in`, `timeline_with`, `timeline`, `track_ids`, `watch_gaps`, `wrap`
+// These functions are ignored because they are not marked as `pub`: `archived_at`, `attachment_info`, `dm_avatar`, `edited_message_ts`, `favourite_order`, `fetch_room_state`, `fill_gap`, `focused_timeline`, `is_message`, `item_id`, `matrix_client`, `member`, `mentions_of`, `network_key`, `network`, `note_to_self_room`, `open_index`, `opened_threads`, `parse_bridge_state`, `read_if_no_messages`, `read_room_state`, `read_to_newest`, `room_diff`, `room`, `round_avatar`, `save_network`, `saved_network`, `send_handle`, `server_state`, `shown_in_chat`, `space_child`, `store_path`, `stored_bridge_state`, `stream_hub_events`, `stream_timeline`, `summaries`, `summary`, `sync`, `thread_timeline`, `timeline_diff`, `timeline_in`, `timeline_with`, `timeline`, `track_ids`, `watch_gaps`, `wrap`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Inner`, `SavedNetwork`, `ServerState`, `StoredSession`
 // These functions are ignored (category: IgnoreBecauseOwnerTyShouldIgnore): `default`
 
@@ -38,6 +38,24 @@ abstract class SwitchboardCore implements RustOpaqueInterface {
     required MediaTab tab,
     String? cursor,
     required int limit,
+  });
+
+  /// The message `event_id` as it is now, latest edit applied, or None if
+  /// the server doesn't have it. For acting on a message the device's
+  /// index recorded, which can be out of date: a bridge's stand-in that an
+  /// edit later turned into the real photo or video keeps the stand-in's
+  /// attachment there.
+  ///
+  /// The open chat's live timeline answers when it holds the message, as
+  /// sync keeps it current. Otherwise the event and its edits are fetched
+  /// from the server, so the answer is never an earlier lookup's: the SDK
+  /// keeps the first event-focused timeline built for an event and serves
+  /// later ones from that snapshot, which misses an edit made since.
+  /// A fetched message carries what its events say (body, edit, bridge
+  /// keys), not sender names, reactions, replies or receipts.
+  Future<TimelineItem?> currentEvent({
+    required String roomId,
+    required String eventId,
   });
 
   /// Replaces the text of one of your messages. `id` is an event ID, or a

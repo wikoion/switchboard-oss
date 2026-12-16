@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -19,6 +20,7 @@ import '../state/media.dart';
 import '../state/rooms.dart';
 import '../state/timeline.dart';
 import '../state/views.dart';
+import 'emoji.dart';
 import 'format.dart';
 import 'forward.dart';
 import 'image_viewer.dart';
@@ -52,7 +54,7 @@ class ChatScreen extends ConsumerStatefulWidget {
 
 class _ChatScreenState extends ConsumerState<ChatScreen> {
   final _scroll = ScrollController();
-  final _text = TextEditingController();
+  final _text = EmojiTextEditingController();
   final _focus = FocusNode();
   EventItem? _replyTo;
   EventItem? _editing;
@@ -525,12 +527,12 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         if (e.isOwn && e.canEdit && text != null && supports(features, (f) => f.edit))
           _Action(Icons.edit_outlined, 'Edit', () => _startEdit(e)),
         if (text != null) _Action(Icons.copy_rounded, 'Copy', () => Clipboard.setData(ClipboardData(text: text))),
-        if (_savable(e) case (final mxc, final name, final video)) ...[
+        if (attachmentOf(e) case final media?) ...[
           _Action(saveMediaIcon, saveMediaLabel,
-              () => saveMedia(context, ref, mxc: mxc, name: name, mimetype: _mimetype(e), video: video)),
+              () => e.unresolvedMedia != null ? _onlyPreview() : saveMedia(context, ref, media)),
           if (canShareMedia)
             _Action(shareMediaIcon, 'Share',
-                () => shareMedia(context, ref, mxc: mxc, name: name, mimetype: _mimetype(e), video: video)),
+                () => e.unresolvedMedia != null ? _onlyPreview() : shareMedia(context, ref, media)),
           if (e.eventId case final eventId?)
             _Action(forwardIcon, 'Forward', () => forwardMessage(context, ref, roomId: widget.roomId, eventId: eventId)),
         ],
@@ -541,20 +543,10 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     );
   }
 
+  void _onlyPreview() =>
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text(chatPreviewOnlyMessage)));
+
   void _react(EventItem e, String key) => _run(() => _timeline.react(e.eventId!, key), "Couldn't react");
-
-  /// A photo or video's source, name and kind, for saving, sharing and
-  /// forwarding it.
-  static (String, String, bool)? _savable(EventItem e) => switch (e.body) {
-        EventBody_Image(:final mxc?, :final body) => (mxc, body, false),
-        EventBody_Video(:final mxc?, :final body) => (mxc, body, true),
-        _ => null,
-      };
-
-  static String? _mimetype(EventItem e) => switch (e.body) {
-        EventBody_Video(:final mimetype) => mimetype,
-        _ => null,
-      };
 
   /// The long-press sheet, or on desktop a menu at [at].
   void _showActions(EventItem e, {Delivery? delivery, Offset? at}) {
@@ -785,57 +777,80 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         children: [
           const ConnectionBanner(),
           Expanded(
-            child: Stack(
-              children: [
-                items == null
-                    ? const Center(child: CircularProgressIndicator())
-                    : ListView.builder(
-                        controller: _scroll,
-                        reverse: true,
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                        itemCount: items.length + 1,
-                        itemBuilder: (context, i) {
-                          if (i == items.length) {
-                            return timeline.paginating
-                                ? const Padding(
-                                    padding: EdgeInsets.all(16),
-                                    child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
-                                  )
-                                : const SizedBox(height: 8);
-                          }
-                          final index = items.length - 1 - i;
-                          return _buildItem(items, index, isGroup, reports, features);
-                        },
+            // In a small window the emoji picker gives up its height before
+            // the draft and its send button do: the composer is held to the
+            // space under the connection banner, and the picker takes only
+            // what is left of that.
+            child: LayoutBuilder(
+              builder: (context, area) => Column(
+                children: [
+                    Expanded(
+                      child: Stack(
+                        children: [
+                          items == null
+                              ? const Center(child: CircularProgressIndicator())
+                              : ListView.builder(
+                                  controller: _scroll,
+                                  reverse: true,
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                                  itemCount: items.length + 1,
+                                  itemBuilder: (context, i) {
+                                    if (i == items.length) {
+                                      return timeline.paginating
+                                          ? const Padding(
+                                              padding: EdgeInsets.all(16),
+                                              child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
+                                            )
+                                          : const SizedBox(height: 8);
+                                    }
+                                    final index = items.length - 1 - i;
+                                    return _buildItem(items, index, isGroup, reports, features);
+                                  },
+                                ),
+                          if (focus != null)
+                            Positioned(
+                              right: 12,
+                              bottom: 12,
+                              child: FloatingActionButton.small(
+                                heroTag: null,
+                                tooltip: 'Jump to latest',
+                                onPressed: _goLive,
+                                child: const Icon(Icons.keyboard_double_arrow_down_rounded),
+                              ),
+                            ),
+                        ],
                       ),
-                if (focus != null)
-                  Positioned(
-                    right: 12,
-                    bottom: 12,
-                    child: FloatingActionButton.small(
-                      heroTag: null,
-                      tooltip: 'Jump to latest',
-                      onPressed: _goLive,
-                      child: const Icon(Icons.keyboard_double_arrow_down_rounded),
+                    ),
+                  ConstrainedBox(
+                    constraints: BoxConstraints(maxHeight: area.maxHeight),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (_mentionQuery != null)
+                          _MentionSuggestions(roomId: widget.roomId, query: _mentionQuery!, onChoose: _chooseMention),
+                        _TypingRow(roomId: widget.roomId),
+                        // Flexible, so that the composer's picker can shrink.
+                        Flexible(
+                          child: _Composer(
+                            controller: _text,
+                            focusNode: _focus,
+                            banner: _composeBanner(),
+                            onCancelBanner: _clearCompose,
+                            onSend: _send,
+                            onAttach: canAttach ? _attach : null,
+                            onMic: supportsVoice ? _startVoice : null,
+                            onEditLast: _editLast,
+                            onPaste: _paste,
+                            recording: _recordingSince == null ? null : DateTime.now().difference(_recordingSince!),
+                            onRecordingDone: (send) => _finishVoice(send: send),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-              ],
+                ],
+              ),
             ),
-          ),
-          if (_mentionQuery != null)
-            _MentionSuggestions(roomId: widget.roomId, query: _mentionQuery!, onChoose: _chooseMention),
-          _TypingRow(roomId: widget.roomId),
-          _Composer(
-            controller: _text,
-            focusNode: _focus,
-            banner: _composeBanner(),
-            onCancelBanner: _clearCompose,
-            onSend: _send,
-            onAttach: canAttach ? _attach : null,
-            onMic: supportsVoice ? _startVoice : null,
-            onEditLast: _editLast,
-            onPaste: _paste,
-            recording: _recordingSince == null ? null : DateTime.now().difference(_recordingSince!),
-            onRecordingDone: (send) => _finishVoice(send: send),
           ),
         ],
       )),
@@ -1544,14 +1559,17 @@ class _Body extends ConsumerWidget {
           event: event,
           builder: (onTap) => _Image(mxc: mxc, width: width, height: height, alt: body, onTap: onTap),
         ),
-      EventBody_Image(:final mxc, :final width, :final height, :final body) => _Image(
-        mxc: mxc,
-        width: width,
-        height: height,
-        alt: body,
-        roomId: roomId,
-        eventId: event.eventId,
-      ),
+      EventBody_Image(:final mxc, :final width, :final height, :final body, :final filename, :final mimetype) =>
+        _Image(
+          mxc: mxc,
+          width: width,
+          height: height,
+          alt: body,
+          filename: filename,
+          mimetype: mimetype,
+          roomId: roomId,
+          eventId: event.eventId,
+        ),
       EventBody_Sticker(:final mxc, :final body) => _Image(mxc: mxc, width: 160, height: 160, alt: body),
       EventBody_Video(:final body, :final mxc, :final thumbnailMxc, :final durationMs, :final width, :final height) =>
         VideoBubble(
@@ -1594,6 +1612,8 @@ class _Image extends ConsumerWidget {
     required this.width,
     required this.height,
     required this.alt,
+    this.filename,
+    this.mimetype,
     this.onTap,
     this.roomId,
     this.eventId,
@@ -1602,6 +1622,11 @@ class _Image extends ConsumerWidget {
   final int? width;
   final int? height;
   final String alt;
+
+  /// The photo's file name and type, when the message gives them, for
+  /// saving it.
+  final String? filename;
+  final String? mimetype;
 
   /// The photo's message, for forwarding it from the full-screen view.
   final String? roomId;
@@ -1628,8 +1653,15 @@ class _Image extends ConsumerWidget {
           () => Navigator.of(context).push(
                 MaterialPageRoute<void>(
                   fullscreenDialog: true,
-                  builder: (_) =>
-                      ImageViewer(mxc: uri, thumbnail: thumb, alt: alt, roomId: roomId, eventId: eventId),
+                  builder: (_) => ImageViewer(
+                    mxc: uri,
+                    thumbnail: thumb,
+                    alt: alt,
+                    filename: filename,
+                    mimetype: mimetype,
+                    roomId: roomId,
+                    eventId: eventId,
+                  ),
                 ),
               ),
       child: Hero(
@@ -1816,9 +1848,9 @@ class _ReactionChip extends StatelessWidget {
           borderRadius: BorderRadius.circular(14),
           border: Border.all(color: reaction.byMe ? scheme.primary : scheme.outlineVariant),
         ),
-        child: Text(
-          reaction.count > 1 ? '${reaction.key} ${reaction.count}' : reaction.key,
-          style: const TextStyle(fontSize: 14),
+        child: Text.rich(
+          emojiText(reaction.count > 1 ? '${reaction.key} ${reaction.count}' : reaction.key),
+          style: emojiFallbackFor(DefaultTextStyle.of(context).style).copyWith(fontSize: 14),
         ),
       ),
     );
@@ -1868,8 +1900,10 @@ class _Composer extends StatefulWidget {
 }
 
 class _ComposerState extends State<_Composer> {
+  final _shortcodes = ShortcodeFormatter(() => EmojiCatalog.instance);
   bool _empty = true;
   bool _formatting = false;
+  bool _picking = false;
 
   @override
   void initState() {
@@ -1908,13 +1942,31 @@ class _ComposerState extends State<_Composer> {
   }
 
   /// Desktop keys: Enter sends and Shift+Enter starts a new line, Esc
-  /// cancels a reply or edit, ↑ in an empty composer edits.
+  /// cancels a reply or edit, ↑ in an empty composer edits. On Linux, the
+  /// colon that closes a known shortcode like :joy: types its emoji.
   KeyEventResult _onKey(FocusNode node, KeyEvent e) {
     if (e is KeyUpEvent || widget.controller.value.composing.isValid) return KeyEventResult.ignored;
-    final shift = HardwareKeyboard.instance.isShiftPressed;
+    final keys = HardwareKeyboard.instance;
+    final shift = keys.isShiftPressed;
+    // The character, not the key: the colon is a different key, with or
+    // without Shift, on different layouts. Every typed character is noted,
+    // so the formatter can match the colon's text to its own key.
+    final typed = e.character;
+    if (defaultTargetPlatform == TargetPlatform.linux &&
+        typed != null &&
+        typed.isNotEmpty &&
+        !keys.isControlPressed &&
+        !keys.isAltPressed &&
+        !keys.isMetaPressed) {
+      // Expanded once the colon reaches the text, after the keys before it.
+      _shortcodes.keyTyped(typed);
+    }
     switch (e.logicalKey) {
       case LogicalKeyboardKey.enter || LogicalKeyboardKey.numpadEnter when !shift:
         _send();
+        return KeyEventResult.handled;
+      case LogicalKeyboardKey.escape when _picking:
+        setState(() => _picking = false);
         return KeyEventResult.handled;
       case LogicalKeyboardKey.escape when widget.banner != null:
         widget.onCancelBanner();
@@ -1930,10 +1982,40 @@ class _ComposerState extends State<_Composer> {
     return KeyEventResult.ignored;
   }
 
+  /// Puts a picked emoji in place of the draft's selection and gives the
+  /// composer its focus back, with the caret after the emoji.
+  void _pick(String emoji) {
+    widget.controller.value = insertEmoji(widget.controller.value, emoji);
+    _refocus();
+  }
+
+  void _closePicker() {
+    setState(() => _picking = false);
+    _refocus();
+  }
+
+  /// Focuses the composer and keeps its selection: desktop text fields
+  /// otherwise select everything when they get focus back, and the next key
+  /// would replace the draft.
+  void _refocus() {
+    final focus = widget.focusNode;
+    if (focus.hasFocus) return;
+    final value = widget.controller.value;
+    void restore() {
+      if (!focus.hasFocus) return;
+      focus.removeListener(restore);
+      if (widget.controller.text == value.text) widget.controller.selection = value.selection;
+    }
+
+    focus.addListener(restore);
+    focus.requestFocus();
+  }
+
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final banner = widget.banner;
+    final catalog = defaultTargetPlatform == TargetPlatform.linux ? EmojiCatalog.instance : null;
     return SafeArea(
       top: false,
       child: Column(
@@ -1960,6 +2042,8 @@ class _ComposerState extends State<_Composer> {
               ),
             ),
           if (_formatting && widget.recording == null) const FormattingHelp(),
+          if (_picking && catalog != null && widget.recording == null)
+            Flexible(child: EmojiPicker(catalog: catalog, onPick: _pick, onClose: _closePicker)),
           if (widget.recording != null)
             _RecordingBar(elapsed: widget.recording!, onDone: widget.onRecordingDone)
           else
@@ -1974,6 +2058,13 @@ class _ComposerState extends State<_Composer> {
                       icon: Icon(Icons.add_circle_outline_rounded, color: scheme.onSurfaceVariant),
                       tooltip: 'Attach',
                     ),
+                  if (catalog != null)
+                    IconButton(
+                      onPressed: () => setState(() => _picking = !_picking),
+                      isSelected: _picking,
+                      icon: Icon(Icons.emoji_emotions_outlined, color: scheme.onSurfaceVariant),
+                      tooltip: 'Emoji',
+                    ),
                   Expanded(
                     child: Focus(
                       canRequestFocus: false,
@@ -1985,6 +2076,8 @@ class _ComposerState extends State<_Composer> {
                         autofocus: isDesktop,
                         minLines: 1,
                         maxLines: 6,
+                        style: emojiFallbackFor(Theme.of(context).textTheme.bodyLarge),
+                        inputFormatters: [_shortcodes],
                         textCapitalization: TextCapitalization.sentences,
                         decoration: InputDecoration(
                           hintText: 'Message',

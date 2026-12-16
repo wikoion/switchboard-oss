@@ -29,6 +29,8 @@ import 'package:re_highlight/styles/github-dark.dart';
 import 'package:re_highlight/styles/github.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'emoji.dart';
+
 /// One run of text with its styling.
 class Run {
   const Run(
@@ -433,7 +435,7 @@ TextSpan highlightedCode(String code, String language, TextStyle base, {required
   return _spans[key] = span;
 }
 
-const _mono = TextStyle(fontFamily: 'Menlo', fontFamilyFallback: ['Courier']);
+const _mono = TextStyle(fontFamily: 'Menlo', fontFamilyFallback: ['Courier', emojiFontFamily]);
 
 /// Longest equation the app tries to typeset; longer ones show their source.
 const maxMathLength = 2000;
@@ -497,7 +499,8 @@ class _MessageTextState extends State<MessageText> {
 
   Widget _text(List<Run> runs, Color linkColor, ColorScheme scheme) => Text.rich(
         TextSpan(
-          style: widget.style,
+          // The emoji font after the fallbacks this text would inherit.
+          style: widget.style.merge(emojiFallbackFor(DefaultTextStyle.of(context).style.merge(widget.style))),
           children: [
             for (final r in runs) _span(r, linkColor, scheme),
           ],
@@ -525,14 +528,15 @@ class _MessageTextState extends State<MessageText> {
       decorationColor: linkColor,
       color: r.link != null || r.mention != null ? linkColor : null,
       fontFamily: r.code ? 'Menlo' : null,
-      fontFamilyFallback: r.code ? const ['Courier'] : null,
+      fontFamilyFallback: r.code ? const ['Courier', emojiFontFamily] : null,
       backgroundColor: r.code ? (widget.own ? Colors.white24 : scheme.surfaceContainerHigh) : null,
     );
     if (r.quote) style = style.copyWith(color: widget.own ? Colors.white70 : scheme.onSurfaceVariant);
     final link = r.link;
-    if (link == null) return TextSpan(text: r.text, style: style);
-    final tap = TapGestureRecognizer()..onTap = () => _open(link);
-    _recognizers.add(tap);
+    TapGestureRecognizer? tap;
+    if (link != null) _recognizers.add(tap = TapGestureRecognizer()..onTap = () => _open(link));
+    final parts = emojiSpans(r.text, recognizer: tap);
+    if (parts != null) return TextSpan(style: style, children: parts);
     return TextSpan(text: r.text, style: style, recognizer: tap);
   }
 
@@ -615,9 +619,9 @@ class CodeBlockView extends StatelessWidget {
     final root = theme['root']!;
     final base = _mono.copyWith(fontSize: 14, height: 1.35, color: root.color);
     final (:label, :language) = codeLanguage(block);
-    final span = language == null
+    final span = withEmojiFont(language == null
         ? TextSpan(text: block.code, style: base)
-        : highlightedCode(block.code, language, base, dark: dark);
+        : highlightedCode(block.code, language, base, dark: dark));
     return Container(
       decoration: BoxDecoration(
         color: root.backgroundColor,

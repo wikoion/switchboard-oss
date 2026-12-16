@@ -130,3 +130,56 @@ enum PushKey {
     return added == errSecSuccess ? key : load()
   }
 }
+
+/// The App Group the app and its Share extension share files through.
+enum AppGroup {
+  static let identifier = "group.com.richarddraycott.switchboard"
+
+  /// Nil when the group isn't in the entitlements (an unsigned build).
+  static var container: URL? {
+    FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: identifier)
+  }
+
+  /// Where the app keeps its Matrix store once it has moved it here.
+  static var matrixStore: URL? { container?.appendingPathComponent("matrix", isDirectory: true) }
+}
+
+/// What the Share extension needs to act as this device: the session JSON
+/// the app restores from, the store's passphrase and the store's path in
+/// the App Group. The app publishes it only once the store is in the group
+/// and the session has restored, and removes it on logout or a failed
+/// restore, so the extension never opens a store the app has given up on.
+enum ShareCredentials {
+  private static let account = "share"
+
+  static func store(sessionJson: String, passphrase: String, storeDir: String) {
+    clear()
+    let json: [String: String] = ["session_json": sessionJson, "passphrase": passphrase, "store_dir": storeDir]
+    guard let data = try? JSONSerialization.data(withJSONObject: json) else { return }
+    var add = SharedSession.query(account)
+    add[kSecValueData] = data
+    // Sharing needs the phone unlocked anyway; don't keep the passphrase
+    // readable while it's locked.
+    add[kSecAttrAccessible] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+    SecItemAdd(add as CFDictionary, nil)
+  }
+
+  static func clear() {
+    SecItemDelete(SharedSession.query(account) as CFDictionary)
+  }
+
+  /// The credentials as the core's share calls take them, or nil when the
+  /// app hasn't published any.
+  static func load() -> [String: String]? {
+    var q = SharedSession.query(account)
+    q[kSecReturnData] = true
+    q[kSecMatchLimit] = kSecMatchLimitOne
+    var item: CFTypeRef?
+    guard SecItemCopyMatching(q as CFDictionary, &item) == errSecSuccess,
+      let data = item as? Data,
+      let json = try? JSONSerialization.jsonObject(with: data) as? [String: String],
+      json["session_json"] != nil, json["passphrase"] != nil, json["store_dir"] != nil
+    else { return nil }
+    return json
+  }
+}

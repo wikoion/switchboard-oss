@@ -29,11 +29,16 @@ sealed class EventBody with _$EventBody {
       EventBody_Text;
   const factory EventBody.notice({required String body}) = EventBody_Notice;
   const factory EventBody.emote({required String body}) = EventBody_Emote;
+
+  /// `body` is the caption, or the file name when there is no caption.
+  /// `filename` and `mimetype` are the event's own, when it has them.
   const factory EventBody.image({
     required String body,
     String? mxc,
     int? width,
     int? height,
+    String? filename,
+    String? mimetype,
   }) = EventBody_Image;
   const factory EventBody.video({
     required String body,

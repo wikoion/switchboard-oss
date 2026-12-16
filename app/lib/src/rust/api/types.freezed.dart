@@ -159,13 +159,13 @@ return unsupported(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( String body,  String? formattedHtml)?  text,TResult Function( String body)?  notice,TResult Function( String body)?  emote,TResult Function( String body,  String? mxc,  int? width,  int? height)?  image,TResult Function( String body,  String? mxc,  String? mimetype,  PlatformInt64? size,  PlatformInt64? durationMs,  int? width,  int? height,  String? thumbnailMxc)?  video,TResult Function( String body,  String? mxc,  String? mimetype,  PlatformInt64? size,  PlatformInt64? durationMs,  bool isVoice)?  audio,TResult Function( String name,  String? mxc,  String? mimetype,  PlatformInt64? size)?  file,TResult Function( String body)?  location,TResult Function( String body,  String? mxc)?  sticker,TResult Function( String question)?  poll,TResult Function()?  redacted,TResult Function()?  encrypted,TResult Function( String text)?  state,TResult Function( String forEventId,  BridgeStatus status,  String? message)?  sendStatus,TResult Function( String description)?  unsupported,required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( String body,  String? formattedHtml)?  text,TResult Function( String body)?  notice,TResult Function( String body)?  emote,TResult Function( String body,  String? mxc,  int? width,  int? height,  String? filename,  String? mimetype)?  image,TResult Function( String body,  String? mxc,  String? mimetype,  PlatformInt64? size,  PlatformInt64? durationMs,  int? width,  int? height,  String? thumbnailMxc)?  video,TResult Function( String body,  String? mxc,  String? mimetype,  PlatformInt64? size,  PlatformInt64? durationMs,  bool isVoice)?  audio,TResult Function( String name,  String? mxc,  String? mimetype,  PlatformInt64? size)?  file,TResult Function( String body)?  location,TResult Function( String body,  String? mxc)?  sticker,TResult Function( String question)?  poll,TResult Function()?  redacted,TResult Function()?  encrypted,TResult Function( String text)?  state,TResult Function( String forEventId,  BridgeStatus status,  String? message)?  sendStatus,TResult Function( String description)?  unsupported,required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case EventBody_Text() when text != null:
 return text(_that.body,_that.formattedHtml);case EventBody_Notice() when notice != null:
 return notice(_that.body);case EventBody_Emote() when emote != null:
 return emote(_that.body);case EventBody_Image() when image != null:
-return image(_that.body,_that.mxc,_that.width,_that.height);case EventBody_Video() when video != null:
+return image(_that.body,_that.mxc,_that.width,_that.height,_that.filename,_that.mimetype);case EventBody_Video() when video != null:
 return video(_that.body,_that.mxc,_that.mimetype,_that.size,_that.durationMs,_that.width,_that.height,_that.thumbnailMxc);case EventBody_Audio() when audio != null:
 return audio(_that.body,_that.mxc,_that.mimetype,_that.size,_that.durationMs,_that.isVoice);case EventBody_File() when file != null:
 return file(_that.name,_that.mxc,_that.mimetype,_that.size);case EventBody_Location() when location != null:
@@ -194,13 +194,13 @@ return unsupported(_that.description);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( String body,  String? formattedHtml)  text,required TResult Function( String body)  notice,required TResult Function( String body)  emote,required TResult Function( String body,  String? mxc,  int? width,  int? height)  image,required TResult Function( String body,  String? mxc,  String? mimetype,  PlatformInt64? size,  PlatformInt64? durationMs,  int? width,  int? height,  String? thumbnailMxc)  video,required TResult Function( String body,  String? mxc,  String? mimetype,  PlatformInt64? size,  PlatformInt64? durationMs,  bool isVoice)  audio,required TResult Function( String name,  String? mxc,  String? mimetype,  PlatformInt64? size)  file,required TResult Function( String body)  location,required TResult Function( String body,  String? mxc)  sticker,required TResult Function( String question)  poll,required TResult Function()  redacted,required TResult Function()  encrypted,required TResult Function( String text)  state,required TResult Function( String forEventId,  BridgeStatus status,  String? message)  sendStatus,required TResult Function( String description)  unsupported,}) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( String body,  String? formattedHtml)  text,required TResult Function( String body)  notice,required TResult Function( String body)  emote,required TResult Function( String body,  String? mxc,  int? width,  int? height,  String? filename,  String? mimetype)  image,required TResult Function( String body,  String? mxc,  String? mimetype,  PlatformInt64? size,  PlatformInt64? durationMs,  int? width,  int? height,  String? thumbnailMxc)  video,required TResult Function( String body,  String? mxc,  String? mimetype,  PlatformInt64? size,  PlatformInt64? durationMs,  bool isVoice)  audio,required TResult Function( String name,  String? mxc,  String? mimetype,  PlatformInt64? size)  file,required TResult Function( String body)  location,required TResult Function( String body,  String? mxc)  sticker,required TResult Function( String question)  poll,required TResult Function()  redacted,required TResult Function()  encrypted,required TResult Function( String text)  state,required TResult Function( String forEventId,  BridgeStatus status,  String? message)  sendStatus,required TResult Function( String description)  unsupported,}) {final _that = this;
 switch (_that) {
 case EventBody_Text():
 return text(_that.body,_that.formattedHtml);case EventBody_Notice():
 return notice(_that.body);case EventBody_Emote():
 return emote(_that.body);case EventBody_Image():
-return image(_that.body,_that.mxc,_that.width,_that.height);case EventBody_Video():
+return image(_that.body,_that.mxc,_that.width,_that.height,_that.filename,_that.mimetype);case EventBody_Video():
 return video(_that.body,_that.mxc,_that.mimetype,_that.size,_that.durationMs,_that.width,_that.height,_that.thumbnailMxc);case EventBody_Audio():
 return audio(_that.body,_that.mxc,_that.mimetype,_that.size,_that.durationMs,_that.isVoice);case EventBody_File():
 return file(_that.name,_that.mxc,_that.mimetype,_that.size);case EventBody_Location():
@@ -225,13 +225,13 @@ return unsupported(_that.description);}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( String body,  String? formattedHtml)?  text,TResult? Function( String body)?  notice,TResult? Function( String body)?  emote,TResult? Function( String body,  String? mxc,  int? width,  int? height)?  image,TResult? Function( String body,  String? mxc,  String? mimetype,  PlatformInt64? size,  PlatformInt64? durationMs,  int? width,  int? height,  String? thumbnailMxc)?  video,TResult? Function( String body,  String? mxc,  String? mimetype,  PlatformInt64? size,  PlatformInt64? durationMs,  bool isVoice)?  audio,TResult? Function( String name,  String? mxc,  String? mimetype,  PlatformInt64? size)?  file,TResult? Function( String body)?  location,TResult? Function( String body,  String? mxc)?  sticker,TResult? Function( String question)?  poll,TResult? Function()?  redacted,TResult? Function()?  encrypted,TResult? Function( String text)?  state,TResult? Function( String forEventId,  BridgeStatus status,  String? message)?  sendStatus,TResult? Function( String description)?  unsupported,}) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( String body,  String? formattedHtml)?  text,TResult? Function( String body)?  notice,TResult? Function( String body)?  emote,TResult? Function( String body,  String? mxc,  int? width,  int? height,  String? filename,  String? mimetype)?  image,TResult? Function( String body,  String? mxc,  String? mimetype,  PlatformInt64? size,  PlatformInt64? durationMs,  int? width,  int? height,  String? thumbnailMxc)?  video,TResult? Function( String body,  String? mxc,  String? mimetype,  PlatformInt64? size,  PlatformInt64? durationMs,  bool isVoice)?  audio,TResult? Function( String name,  String? mxc,  String? mimetype,  PlatformInt64? size)?  file,TResult? Function( String body)?  location,TResult? Function( String body,  String? mxc)?  sticker,TResult? Function( String question)?  poll,TResult? Function()?  redacted,TResult? Function()?  encrypted,TResult? Function( String text)?  state,TResult? Function( String forEventId,  BridgeStatus status,  String? message)?  sendStatus,TResult? Function( String description)?  unsupported,}) {final _that = this;
 switch (_that) {
 case EventBody_Text() when text != null:
 return text(_that.body,_that.formattedHtml);case EventBody_Notice() when notice != null:
 return notice(_that.body);case EventBody_Emote() when emote != null:
 return emote(_that.body);case EventBody_Image() when image != null:
-return image(_that.body,_that.mxc,_that.width,_that.height);case EventBody_Video() when video != null:
+return image(_that.body,_that.mxc,_that.width,_that.height,_that.filename,_that.mimetype);case EventBody_Video() when video != null:
 return video(_that.body,_that.mxc,_that.mimetype,_that.size,_that.durationMs,_that.width,_that.height,_that.thumbnailMxc);case EventBody_Audio() when audio != null:
 return audio(_that.body,_that.mxc,_that.mimetype,_that.size,_that.durationMs,_that.isVoice);case EventBody_File() when file != null:
 return file(_that.name,_that.mxc,_that.mimetype,_that.size);case EventBody_Location() when location != null:
@@ -460,13 +460,15 @@ as String,
 
 
 class EventBody_Image extends EventBody {
-  const EventBody_Image({required this.body, this.mxc, this.width, this.height}): super._();
+  const EventBody_Image({required this.body, this.mxc, this.width, this.height, this.filename, this.mimetype}): super._();
   
 
  final  String body;
  final  String? mxc;
  final  int? width;
  final  int? height;
+ final  String? filename;
+ final  String? mimetype;
 
 /// Create a copy of EventBody
 /// with the given fields replaced by the non-null parameter values.
@@ -478,18 +480,18 @@ $EventBody_ImageCopyWith<EventBody_Image> get copyWith => _$EventBody_ImageCopyW
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is EventBody_Image&&(identical(other.body, body) || other.body == body)&&(identical(other.mxc, mxc) || other.mxc == mxc)&&(identical(other.width, width) || other.width == width)&&(identical(other.height, height) || other.height == height));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is EventBody_Image&&(identical(other.body, body) || other.body == body)&&(identical(other.mxc, mxc) || other.mxc == mxc)&&(identical(other.width, width) || other.width == width)&&(identical(other.height, height) || other.height == height)&&(identical(other.filename, filename) || other.filename == filename)&&(identical(other.mimetype, mimetype) || other.mimetype == mimetype));
 }
 
 
 @override
 int get hashCode {
-    return Object.hash(runtimeType,body,mxc,width,height);
+    return Object.hash(runtimeType,body,mxc,width,height,filename,mimetype);
 }
 
 @override
 String toString() {
-    return 'EventBody.image(body: $body, mxc: $mxc, width: $width, height: $height)';
+    return 'EventBody.image(body: $body, mxc: $mxc, width: $width, height: $height, filename: $filename, mimetype: $mimetype)';
 }
 
 
@@ -500,7 +502,7 @@ abstract mixin class $EventBody_ImageCopyWith<$Res> implements $EventBodyCopyWit
   factory $EventBody_ImageCopyWith(EventBody_Image value, $Res Function(EventBody_Image) _then) = _$EventBody_ImageCopyWithImpl;
 @useResult
 $Res call({
- String body, String? mxc, int? width, int? height
+ String body, String? mxc, int? width, int? height, String? filename, String? mimetype
 });
 
 
@@ -517,13 +519,15 @@ class _$EventBody_ImageCopyWithImpl<$Res>
 
 /// Create a copy of EventBody
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') $Res call({Object? body = null,Object? mxc = freezed,Object? width = freezed,Object? height = freezed,}) {
+@pragma('vm:prefer-inline') $Res call({Object? body = null,Object? mxc = freezed,Object? width = freezed,Object? height = freezed,Object? filename = freezed,Object? mimetype = freezed,}) {
   return _then(EventBody_Image(
 body: null == body ? _self.body : body // ignore: cast_nullable_to_non_nullable
 as String,mxc: freezed == mxc ? _self.mxc : mxc // ignore: cast_nullable_to_non_nullable
 as String?,width: freezed == width ? _self.width : width // ignore: cast_nullable_to_non_nullable
 as int?,height: freezed == height ? _self.height : height // ignore: cast_nullable_to_non_nullable
-as int?,
+as int?,filename: freezed == filename ? _self.filename : filename // ignore: cast_nullable_to_non_nullable
+as String?,mimetype: freezed == mimetype ? _self.mimetype : mimetype // ignore: cast_nullable_to_non_nullable
+as String?,
   ));
 }
 

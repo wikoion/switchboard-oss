@@ -126,6 +126,16 @@ install(CODE "
 install(DIRECTORY "${PROJECT_BUILD_DIR}/${FLUTTER_ASSET_DIR_NAME}"
   DESTINATION "${INSTALL_BUNDLE_DATA_DIR}" COMPONENT Runtime)
 
+# Emoji: the picker's and shortcodes' catalog, and a colour emoji font the
+# app loads itself, so emoji don't depend on the system's font setup. See
+# emoji/NOTICES.txt.
+install(FILES
+  "${CMAKE_CURRENT_SOURCE_DIR}/emoji/catalog.json"
+  "${CMAKE_CURRENT_SOURCE_DIR}/emoji/NotoColorEmoji.ttf"
+  "${CMAKE_CURRENT_SOURCE_DIR}/emoji/NOTICES.txt"
+  DESTINATION "${INSTALL_BUNDLE_DATA_DIR}/emoji"
+  COMPONENT Runtime)
+
 # Install the AOT library on non-Debug builds only.
 if(NOT CMAKE_BUILD_TYPE MATCHES "Debug")
   install(FILES "${AOT_LIBRARY}" DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"

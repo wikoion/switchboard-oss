@@ -41,7 +41,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1247657231;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -477937218;
 
 // Section: executor
 
@@ -1022,6 +1022,68 @@ fn wire__crate__api__client__SwitchboardCore_chat_media_impl(
                             api_tab,
                             api_cursor,
                             api_limit,
+                        )
+                        .await?;
+                        std::result::Result::Ok(output_ok)
+                    })()
+                    .await,
+                )
+            }
+        },
+    )
+}
+fn wire__crate__api__client__SwitchboardCore_current_event_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "SwitchboardCore_current_event",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<SwitchboardCore>,
+            >>::sse_decode(&mut deserializer);
+            let api_room_id = <String>::sse_decode(&mut deserializer);
+            let api_event_id = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| async move {
+                transform_result_sse::<_, flutter_rust_bridge::for_generated::anyhow::Error>(
+                    (move || async move {
+                        let mut api_that_guard = None;
+                        let decode_indices_ =
+                            flutter_rust_bridge::for_generated::lockable_compute_decode_order(
+                                vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                    &api_that, 0, false,
+                                )],
+                            );
+                        for i in decode_indices_ {
+                            match i {
+                                0 => {
+                                    api_that_guard =
+                                        Some(api_that.lockable_decode_async_ref().await)
+                                }
+                                _ => unreachable!(),
+                            }
+                        }
+                        let api_that_guard = api_that_guard.unwrap();
+                        let output_ok = crate::api::client::SwitchboardCore::current_event(
+                            &*api_that_guard,
+                            api_room_id,
+                            api_event_id,
                         )
                         .await?;
                         std::result::Result::Ok(output_ok)
@@ -4015,6 +4077,40 @@ fn wire__crate__api__init_app_impl(
         },
     )
 }
+fn wire__crate__api__compose__markdown_prose_at_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "markdown_prose_at",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_draft = <String>::sse_decode(&mut deserializer);
+            let api_start = <u32>::sse_decode(&mut deserializer);
+            let api_end = <u32>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(crate::api::compose::markdown_prose_at(
+                    api_draft, api_start, api_end,
+                ))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
 
 // Section: related_funcs
 
@@ -4327,11 +4423,15 @@ impl SseDecode for crate::api::types::EventBody {
                 let mut var_mxc = <Option<String>>::sse_decode(deserializer);
                 let mut var_width = <Option<u32>>::sse_decode(deserializer);
                 let mut var_height = <Option<u32>>::sse_decode(deserializer);
+                let mut var_filename = <Option<String>>::sse_decode(deserializer);
+                let mut var_mimetype = <Option<String>>::sse_decode(deserializer);
                 return crate::api::types::EventBody::Image {
                     body: var_body,
                     mxc: var_mxc,
                     width: var_width,
                     height: var_height,
+                    filename: var_filename,
+                    mimetype: var_mimetype,
                 };
             }
             4 => {
@@ -4939,6 +5039,17 @@ impl SseDecode for Option<crate::api::types::ThreadSummary> {
     }
 }
 
+impl SseDecode for Option<crate::api::types::TimelineItem> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<crate::api::types::TimelineItem>::sse_decode(deserializer));
+        } else {
+            return None;
+        }
+    }
+}
+
 impl SseDecode for Option<u32> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -5422,260 +5533,266 @@ fn pde_ffi_dispatcher_primary_impl(
             rust_vec_len,
             data_len,
         ),
-        18 => wire__crate__api__client__SwitchboardCore_edit_text_impl(
+        18 => wire__crate__api__client__SwitchboardCore_current_event_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        19 => wire__crate__api__client__SwitchboardCore_forget_stale_rooms_impl(
+        19 => wire__crate__api__client__SwitchboardCore_edit_text_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        20 => wire__crate__api__client__SwitchboardCore_forward_impl(
+        20 => wire__crate__api__client__SwitchboardCore_forget_stale_rooms_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        22 => wire__crate__api__client__SwitchboardCore_hub_impl(port, ptr, rust_vec_len, data_len),
-        23 => wire__crate__api__client__SwitchboardCore_link_preview_impl(
+        21 => wire__crate__api__client__SwitchboardCore_forward_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        24 => {
+        23 => wire__crate__api__client__SwitchboardCore_hub_impl(port, ptr, rust_vec_len, data_len),
+        24 => wire__crate__api__client__SwitchboardCore_link_preview_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        25 => {
             wire__crate__api__client__SwitchboardCore_login_impl(port, ptr, rust_vec_len, data_len)
         }
-        25 => {
+        26 => {
             wire__crate__api__client__SwitchboardCore_logout_impl(port, ptr, rust_vec_len, data_len)
         }
-        26 => wire__crate__api__client__SwitchboardCore_mark_read_impl(
+        27 => wire__crate__api__client__SwitchboardCore_mark_read_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        27 => wire__crate__api__client__SwitchboardCore_mark_read_if_no_messages_impl(
+        28 => wire__crate__api__client__SwitchboardCore_mark_read_if_no_messages_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        28 => wire__crate__api__client__SwitchboardCore_mark_rooms_read_impl(
+        29 => wire__crate__api__client__SwitchboardCore_mark_rooms_read_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        29 => {
+        30 => {
             wire__crate__api__client__SwitchboardCore_media_impl(port, ptr, rust_vec_len, data_len)
         }
-        30 => wire__crate__api__client__SwitchboardCore_members_impl(
+        31 => wire__crate__api__client__SwitchboardCore_members_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        31 => wire__crate__api__client__SwitchboardCore_note_to_self_impl(
+        32 => wire__crate__api__client__SwitchboardCore_note_to_self_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        32 => wire__crate__api__client__SwitchboardCore_paginate_back_impl(
+        33 => wire__crate__api__client__SwitchboardCore_paginate_back_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        33 => wire__crate__api__client__SwitchboardCore_paginate_focused_impl(
+        34 => wire__crate__api__client__SwitchboardCore_paginate_focused_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        34 => wire__crate__api__client__SwitchboardCore_paginate_thread_impl(
+        35 => wire__crate__api__client__SwitchboardCore_paginate_thread_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        35 => {
+        36 => {
             wire__crate__api__client__SwitchboardCore_redact_impl(port, ptr, rust_vec_len, data_len)
         }
-        36 => wire__crate__api__client__SwitchboardCore_remove_pusher_impl(
+        37 => wire__crate__api__client__SwitchboardCore_remove_pusher_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        37 => wire__crate__api__client__SwitchboardCore_restore_impl(
+        38 => wire__crate__api__client__SwitchboardCore_restore_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        38 => wire__crate__api__client__SwitchboardCore_retry_send_impl(
+        39 => wire__crate__api__client__SwitchboardCore_retry_send_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        39 => wire__crate__api__client__SwitchboardCore_room_features_impl(
+        40 => wire__crate__api__client__SwitchboardCore_room_features_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        40 => wire__crate__api__client__SwitchboardCore_search_messages_impl(
+        41 => wire__crate__api__client__SwitchboardCore_search_messages_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        41 => wire__crate__api__client__SwitchboardCore_search_server_impl(
+        42 => wire__crate__api__client__SwitchboardCore_search_server_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        42 => wire__crate__api__client__SwitchboardCore_send_file_impl(
+        43 => wire__crate__api__client__SwitchboardCore_send_file_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        43 => wire__crate__api__client__SwitchboardCore_send_reply_impl(
+        44 => wire__crate__api__client__SwitchboardCore_send_reply_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        44 => wire__crate__api__client__SwitchboardCore_send_text_impl(
+        45 => wire__crate__api__client__SwitchboardCore_send_text_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        46 => wire__crate__api__client__SwitchboardCore_set_archived_impl(
+        47 => wire__crate__api__client__SwitchboardCore_set_archived_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        47 => wire__crate__api__client__SwitchboardCore_set_favourite_impl(
+        48 => wire__crate__api__client__SwitchboardCore_set_favourite_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        48 => wire__crate__api__client__SwitchboardCore_set_index_period_impl(
+        49 => wire__crate__api__client__SwitchboardCore_set_index_period_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        49 => wire__crate__api__client__SwitchboardCore_set_low_priority_impl(
+        50 => wire__crate__api__client__SwitchboardCore_set_low_priority_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        50 => wire__crate__api__client__SwitchboardCore_set_marked_unread_impl(
+        51 => wire__crate__api__client__SwitchboardCore_set_marked_unread_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        51 => wire__crate__api__client__SwitchboardCore_set_pusher_impl(
+        52 => wire__crate__api__client__SwitchboardCore_set_pusher_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        52 => wire__crate__api__client__SwitchboardCore_set_typing_impl(
+        53 => wire__crate__api__client__SwitchboardCore_set_typing_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        53 => wire__crate__api__client__SwitchboardCore_space_children_impl(
+        54 => wire__crate__api__client__SwitchboardCore_space_children_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        54 => wire__crate__api__client__SwitchboardCore_start_sync_impl(
+        55 => wire__crate__api__client__SwitchboardCore_start_sync_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        55 => wire__crate__api__client__SwitchboardCore_stop_sync_impl(
+        56 => wire__crate__api__client__SwitchboardCore_stop_sync_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        56 => wire__crate__api__client__SwitchboardCore_subscribe_hub_events_impl(
+        57 => wire__crate__api__client__SwitchboardCore_subscribe_hub_events_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        57 => wire__crate__api__client__SwitchboardCore_subscribe_index_status_impl(
+        58 => wire__crate__api__client__SwitchboardCore_subscribe_index_status_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        58 => wire__crate__api__client__SwitchboardCore_subscribe_room_list_impl(
+        59 => wire__crate__api__client__SwitchboardCore_subscribe_room_list_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        59 => wire__crate__api__client__SwitchboardCore_subscribe_sync_status_impl(
+        60 => wire__crate__api__client__SwitchboardCore_subscribe_sync_status_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        60 => wire__crate__api__client__SwitchboardCore_subscribe_thread_impl(
+        61 => wire__crate__api__client__SwitchboardCore_subscribe_thread_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        61 => wire__crate__api__client__SwitchboardCore_subscribe_timeline_impl(
+        62 => wire__crate__api__client__SwitchboardCore_subscribe_timeline_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        62 => wire__crate__api__client__SwitchboardCore_subscribe_timeline_at_impl(
+        63 => wire__crate__api__client__SwitchboardCore_subscribe_timeline_at_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        63 => wire__crate__api__client__SwitchboardCore_subscribe_typing_impl(
+        64 => wire__crate__api__client__SwitchboardCore_subscribe_typing_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        64 => wire__crate__api__client__SwitchboardCore_toggle_reaction_impl(
+        65 => wire__crate__api__client__SwitchboardCore_toggle_reaction_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        66 => wire__crate__api__init_app_impl(port, ptr, rust_vec_len, data_len),
+        67 => wire__crate__api__init_app_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -5689,15 +5806,16 @@ fn pde_ffi_dispatcher_sync_impl(
     // Codec=Pde (Serialization + dispatch), see doc to use other codecs
     match func_id {
         14 => wire__crate__api__calls__SignalCalls_supported_impl(ptr, rust_vec_len, data_len),
-        21 => wire__crate__api__client__SwitchboardCore_homeserver_url_impl(
+        22 => wire__crate__api__client__SwitchboardCore_homeserver_url_impl(
             ptr,
             rust_vec_len,
             data_len,
         ),
-        45 => {
+        46 => {
             wire__crate__api__client__SwitchboardCore_session_json_impl(ptr, rust_vec_len, data_len)
         }
-        65 => wire__crate__api__client__SwitchboardCore_user_id_impl(ptr, rust_vec_len, data_len),
+        66 => wire__crate__api__client__SwitchboardCore_user_id_impl(ptr, rust_vec_len, data_len),
+        68 => wire__crate__api__compose__markdown_prose_at_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -5919,12 +6037,16 @@ impl flutter_rust_bridge::IntoDart for crate::api::types::EventBody {
                 mxc,
                 width,
                 height,
+                filename,
+                mimetype,
             } => [
                 3.into_dart(),
                 body.into_into_dart().into_dart(),
                 mxc.into_into_dart().into_dart(),
                 width.into_into_dart().into_dart(),
                 height.into_into_dart().into_dart(),
+                filename.into_into_dart().into_dart(),
+                mimetype.into_into_dart().into_dart(),
             ]
             .into_dart(),
             crate::api::types::EventBody::Video {
@@ -6947,12 +7069,16 @@ impl SseEncode for crate::api::types::EventBody {
                 mxc,
                 width,
                 height,
+                filename,
+                mimetype,
             } => {
                 <i32>::sse_encode(3, serializer);
                 <String>::sse_encode(body, serializer);
                 <Option<String>>::sse_encode(mxc, serializer);
                 <Option<u32>>::sse_encode(width, serializer);
                 <Option<u32>>::sse_encode(height, serializer);
+                <Option<String>>::sse_encode(filename, serializer);
+                <Option<String>>::sse_encode(mimetype, serializer);
             }
             crate::api::types::EventBody::Video {
                 body,
@@ -7437,6 +7563,16 @@ impl SseEncode for Option<crate::api::types::ThreadSummary> {
         <bool>::sse_encode(self.is_some(), serializer);
         if let Some(value) = self {
             <crate::api::types::ThreadSummary>::sse_encode(value, serializer);
+        }
+    }
+}
+
+impl SseEncode for Option<crate::api::types::TimelineItem> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <crate::api::types::TimelineItem>::sse_encode(value, serializer);
         }
     }
 }

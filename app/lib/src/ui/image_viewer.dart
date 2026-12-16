@@ -14,6 +14,8 @@ class ImageViewer extends ConsumerWidget {
     required this.mxc,
     required this.thumbnail,
     this.alt = '',
+    this.filename,
+    this.mimetype,
     this.roomId,
     this.eventId,
   });
@@ -21,6 +23,10 @@ class ImageViewer extends ConsumerWidget {
   final String mxc;
   final MediaKey thumbnail;
   final String alt;
+
+  /// The photo's file name and type, when the message gives them.
+  final String? filename;
+  final String? mimetype;
 
   /// The message the photo came in, for Forward. Null while it's sending.
   final String? roomId;
@@ -31,6 +37,7 @@ class ImageViewer extends ConsumerWidget {
     final original = ref.watch(mediaProvider((mxc: mxc, width: 0, height: 0)));
     final thumb = ref.watch(mediaProvider(thumbnail));
     final bytes = original.value ?? thumb.value;
+    final media = MediaAttachment(mxc: mxc, video: false, caption: alt, filename: filename, mimetype: mimetype);
     return Scaffold(
       backgroundColor: Colors.black,
       appBar: AppBar(
@@ -41,13 +48,13 @@ class ImageViewer extends ConsumerWidget {
           IconButton(
             icon: Icon(saveMediaIcon),
             tooltip: saveMediaLabel,
-            onPressed: () => saveMedia(context, ref, mxc: mxc, name: alt, video: false),
+            onPressed: () => saveMedia(context, ref, media),
           ),
           if (canShareMedia)
             IconButton(
               icon: const Icon(shareMediaIcon),
               tooltip: 'Share',
-              onPressed: () => shareMedia(context, ref, mxc: mxc, name: alt, video: false),
+              onPressed: () => shareMedia(context, ref, media),
             ),
           if ((roomId, eventId) case (final room?, final event?))
             IconButton(

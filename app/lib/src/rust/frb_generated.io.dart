@@ -5,6 +5,7 @@
 
 import 'api/calls.dart';
 import 'api/client.dart';
+import 'api/compose.dart';
 import 'api/types.dart';
 
 import 'dart:async';
@@ -279,6 +280,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ThreadSummary? dco_decode_opt_box_autoadd_thread_summary(dynamic raw);
+
+  @protected
+  TimelineItem? dco_decode_opt_box_autoadd_timeline_item(dynamic raw);
 
   @protected
   int? dco_decode_opt_box_autoadd_u_32(dynamic raw);
@@ -624,6 +628,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ThreadSummary? sse_decode_opt_box_autoadd_thread_summary(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  TimelineItem? sse_decode_opt_box_autoadd_timeline_item(
     SseDeserializer deserializer,
   );
 
@@ -1047,6 +1056,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_thread_summary(
     ThreadSummary? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_timeline_item(
+    TimelineItem? self,
     SseSerializer serializer,
   );
 

@@ -15,6 +15,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../rust/api/client.dart';
 import '../state/media.dart';
 import '../state/playback.dart';
 import '../state/session.dart';
@@ -45,13 +46,17 @@ String clock(Duration d) {
 }
 
 /// Downloads media to the temporary cache once and returns the file.
-Future<File> cachedMedia(WidgetRef ref, String mxc, String name) async {
+Future<File> cachedMedia(WidgetRef ref, String mxc, String name) => cachedMediaWith(ref.read(coreProvider), mxc, name);
+
+/// [cachedMedia], given the core: for a download that should carry on after
+/// the screen that started it has gone.
+Future<File> cachedMediaWith(SwitchboardCore core, String mxc, String name) async {
   final dir = Directory('${(await getTemporaryDirectory()).path}/media');
   await dir.create(recursive: true);
   final safeName = name.replaceAll(RegExp(r'[^\w.\- ]'), '_');
   final file = File('${dir.path}/${mxc.hashCode.toUnsigned(32)}-$safeName');
   if (await file.exists()) return file;
-  final bytes = await ref.read(coreProvider).media(mxc: mxc, width: 0, height: 0);
+  final bytes = await core.media(mxc: mxc, width: 0, height: 0);
   await file.writeAsBytes(bytes, flush: true);
   return file;
 }
@@ -487,11 +492,12 @@ class _BubbleControls extends StatelessWidget {
 /// Plays a video full screen: a file on the server ([mxc]), or a stream
 /// on the web ([url]), such as a Reddit video.
 class VideoViewer extends ConsumerStatefulWidget {
-  const VideoViewer({super.key, this.mxc, this.url, required this.name})
+  const VideoViewer({super.key, this.mxc, this.url, required this.name, this.mimetype})
       : assert(mxc != null || url != null);
   final String? mxc;
   final String? url;
   final String name;
+  final String? mimetype;
 
   @override
   ConsumerState<VideoViewer> createState() => _VideoViewerState();
@@ -539,7 +545,8 @@ class _VideoViewerState extends ConsumerState<VideoViewer> {
             IconButton(
               icon: Icon(saveMediaIcon),
               tooltip: saveMediaLabel,
-              onPressed: () => saveMedia(context, ref, mxc: mxc, name: widget.name, video: true),
+              onPressed: () => saveMedia(
+                  context, ref, MediaAttachment(mxc: mxc, video: true, caption: widget.name, mimetype: widget.mimetype)),
             ),
         ],
       ),

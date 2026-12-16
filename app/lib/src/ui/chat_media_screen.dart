@@ -232,11 +232,20 @@ class _MediaGrid extends ConsumerWidget {
   }
 }
 
+/// Saves or shares a gallery photo or video, as its message is now.
+void _saveIndexed(BuildContext context, WidgetRef ref, IndexedMessage m, {bool share = false}) => saveIndexedMedia(
+      context,
+      ref,
+      roomId: m.roomId,
+      eventId: m.eventId,
+      video: m.kind == MessageKind.video,
+      share: share,
+    );
+
 /// Save, share, forward and show in chat, for a long press on a photo or
 /// video.
 void _mediaMenu(BuildContext context, WidgetRef ref, IndexedMessage m) {
   HapticFeedback.mediumImpact();
-  final video = m.kind == MessageKind.video;
   showModalBottomSheet<void>(
     context: context,
     showDragHandle: true,
@@ -250,7 +259,7 @@ void _mediaMenu(BuildContext context, WidgetRef ref, IndexedMessage m) {
               title: Text(saveMediaLabel),
               onTap: () {
                 Navigator.pop(sheet);
-                saveMedia(context, ref, mxc: m.mxc!, name: m.name ?? m.text, mimetype: m.mimetype, video: video);
+                _saveIndexed(context, ref, m);
               },
             ),
             if (canShareMedia)
@@ -259,7 +268,7 @@ void _mediaMenu(BuildContext context, WidgetRef ref, IndexedMessage m) {
                 title: const Text('Share'),
                 onTap: () {
                   Navigator.pop(sheet);
-                  shareMedia(context, ref, mxc: m.mxc!, name: m.name ?? m.text, mimetype: m.mimetype, video: video);
+                  _saveIndexed(context, ref, m, share: true);
                 },
               ),
           ],
@@ -540,21 +549,13 @@ class _MediaGalleryState extends ConsumerState<MediaGallery> {
             IconButton(
               icon: Icon(saveMediaIcon),
               tooltip: saveMediaLabel,
-              onPressed: () => saveMedia(context, ref,
-                  mxc: current!.mxc!,
-                  name: current.name ?? current.text,
-                  mimetype: current.mimetype,
-                  video: current.kind == MessageKind.video),
+              onPressed: () => _saveIndexed(context, ref, current!),
             ),
             if (canShareMedia)
               IconButton(
                 icon: const Icon(shareMediaIcon),
                 tooltip: 'Share',
-                onPressed: () => shareMedia(context, ref,
-                    mxc: current!.mxc!,
-                    name: current.name ?? current.text,
-                    mimetype: current.mimetype,
-                    video: current.kind == MessageKind.video),
+                onPressed: () => _saveIndexed(context, ref, current!, share: true),
               ),
           ],
           if (current != null) ...[
@@ -605,7 +606,7 @@ class _GalleryPage extends ConsumerWidget {
             ? null
             : () => Navigator.of(context).push(MaterialPageRoute<void>(
                   fullscreenDialog: true,
-                  builder: (_) => VideoViewer(mxc: m.mxc, name: m.name ?? m.text),
+                  builder: (_) => VideoViewer(mxc: m.mxc, name: m.name ?? m.text, mimetype: m.mimetype),
                 )),
         child: Stack(
           alignment: Alignment.center,

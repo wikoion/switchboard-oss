@@ -8,3 +8,4 @@ mod index;
 mod message_format;
 mod runtime;
 mod sse;
+pub mod share;

@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -8,6 +10,7 @@ import 'package:switchboard/src/state/rooms.dart';
 import 'package:switchboard/src/state/session.dart';
 import 'package:switchboard/src/state/timeline.dart';
 import 'package:switchboard/src/ui/chat_screen.dart';
+import 'package:switchboard/src/ui/emoji.dart';
 import 'package:switchboard/src/ui/rich_text.dart';
 import 'package:switchboard/src/ui/theme.dart';
 
@@ -23,6 +26,7 @@ EventItem message(
   int minutes = 0,
   ThreadSummary? thread,
   String? threadRoot,
+  String? html,
 }) =>
     EventItem(
       thread: thread,
@@ -35,7 +39,7 @@ EventItem message(
       senderName: own ? 'Richard' : 'Alice',
       isOwn: own,
       timestampMs: t0 + minutes * 60000,
-      body: EventBody.text(body: body),
+      body: EventBody.text(body: body, formattedHtml: html),
       sendState: state,
       reactions: const [],
       isEdited: false,
@@ -175,6 +179,30 @@ void main() {
     await tester.pumpAndSettle();
     expect(fake.calls, [r'edit $1 Hello there']);
     expect(find.text('Editing message'), findsNothing);
+  });
+
+  testWidgets("a bridge's stand-in for a photo isn't saved as the original", (tester) async {
+    final standIn = EventItem(
+      eventId: r'$reel',
+      canReply: true,
+      canEdit: false,
+      sender: '@alice:switchboard.internal',
+      senderName: 'Alice',
+      isOwn: false,
+      timestampMs: t0,
+      body: const EventBody.image(body: 'reel', mxc: 'mxc://x/still', width: 400, height: 100),
+      sendState: const SendState.sent(),
+      reactions: const [],
+      isEdited: false,
+      readBy: const [],
+      unresolvedMedia: 'permanent',
+    );
+    await open(tester, [standIn]);
+    await tester.longPress(find.byWidgetPredicate((w) => w.runtimeType.toString() == '_UnresolvedMedia'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save to Photos'));
+    await tester.pump();
+    expect(find.text('Only a preview is here so far. Tap it to fetch the original, then save it.'), findsOneWidget);
   });
 
   testWidgets("swipe right to reply to someone else's message", (tester) async {
@@ -729,6 +757,363 @@ void main() {
       await paste(tester, text: 'hello');
       expect(find.widgetWithText(TextField, 'hello'), findsOneWidget);
       expect(fake.calls, isEmpty);
+    });
+
+    group('emoji', () {
+      setUp(() => EmojiCatalog.instance = EmojiCatalog.parse(File('linux/emoji/catalog.json').readAsStringSync()));
+      tearDown(() => EmojiCatalog.instance = null);
+
+      final composer = find.byWidgetPredicate((w) => w is TextField && w.decoration?.hintText == 'Message');
+      TextEditingController draft(WidgetTester tester) => tester.widget<TextField>(composer).controller!;
+
+      /// Text from the input method, replacing the selection.
+      Future<void> commit(WidgetTester tester, String text) async {
+        final v = draft(tester).value;
+        tester.testTextInput.updateEditingValue(TextEditingValue(
+          text: v.text.replaceRange(v.selection.start, v.selection.end, text),
+          selection: TextSelection.collapsed(offset: v.selection.start + text.length),
+          composing: v.composing,
+        ));
+        await tester.pump();
+      }
+
+      /// Types a character as GTK delivers it: the key event, then its text
+      /// from the input method.
+      Future<void> typeKey(WidgetTester tester, String char, {bool keyEvent = true}) async {
+        if (keyEvent) {
+          await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+          await tester.sendKeyEvent(LogicalKeyboardKey.semicolon, character: char);
+          await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+        }
+        await commit(tester, char);
+      }
+
+      Future<void> colon(WidgetTester tester) => typeKey(tester, ':');
+
+      /// Only the key event for [char], its text still to come.
+      Future<void> pressKey(WidgetTester tester, String char) async {
+        if (char == ':') {
+          await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+          await tester.sendKeyEvent(LogicalKeyboardKey.semicolon, character: ':');
+          await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+        } else {
+          await tester.sendKeyEvent(LogicalKeyboardKey(char.toLowerCase().codeUnitAt(0)), character: char);
+        }
+      }
+
+      testWidgets('a typed closing colon turns a known shortcode into its emoji', variant: linux, (tester) async {
+        await open(tester, const []);
+        await tester.enterText(composer, 'so funny :joy');
+        await colon(tester);
+        expect(draft(tester).text, 'so funny \u{1F602}');
+        expect(draft(tester).selection, const TextSelection.collapsed(offset: 'so funny \u{1F602}'.length));
+
+        // In the middle of the draft, the caret lands after the emoji.
+        draft(tester).value = const TextEditingValue(
+          text: 'a :flag-gb b',
+          selection: TextSelection.collapsed(offset: 10),
+        );
+        await colon(tester);
+        expect(draft(tester).text, 'a \u{1F1EC}\u{1F1E7} b');
+        expect(draft(tester).selection, const TextSelection.collapsed(offset: 6));
+      });
+
+      testWidgets('unknown and protected shortcodes stay as typed', variant: linux, (tester) async {
+        await open(tester, const []);
+        for (final text in [':nope', 'see `x :joy', '```\n:joy', 'https://example.com/:joy', '[a](https://x.y/ :joy']) {
+          await tester.enterText(composer, text);
+          await colon(tester);
+          expect(draft(tester).text, '$text:');
+        }
+      });
+
+      testWidgets('a colon key that gets ahead of the text before it still expands the whole shortcode', variant: linux, (tester) async {
+        await open(tester, const []);
+        // The colon's key event comes in while the text of "b" and "2" is
+        // still on its way: judged then, ":flag-g" is unknown and ":cat" is
+        // 🐱.
+        await tester.enterText(composer, 'a :flag-g');
+        await pressKey(tester, 'b');
+        await pressKey(tester, ':');
+        expect(draft(tester).text, 'a :flag-g');
+        await commit(tester, 'b');
+        await commit(tester, ':');
+        expect(draft(tester).text, 'a \u{1F1EC}\u{1F1E7}');
+        expect(draft(tester).selection, const TextSelection.collapsed(offset: 6));
+
+        await tester.enterText(composer, ':cat');
+        await pressKey(tester, '2');
+        await pressKey(tester, ':');
+        await commit(tester, '2');
+        await commit(tester, ':');
+        expect(draft(tester).text, '\u{1F408}');
+
+        // A colon that arrives with no key event of its own is left alone.
+        await tester.enterText(composer, ':joy');
+        await typeKey(tester, ':', keyEvent: false);
+        expect(draft(tester).text, ':joy:');
+      });
+
+      testWidgets('a colon key whose text never came does not expand a later colon', variant: linux, (tester) async {
+        await open(tester, const []);
+        await tester.enterText(composer, '');
+        // Its text never comes; then text typed with no keys, and a colon.
+        await pressKey(tester, ':');
+        for (final c in 'Later :joy:'.split('')) {
+          await commit(tester, c);
+        }
+        expect(draft(tester).text, 'Later :joy:');
+
+        // Or keys typed after it, each with its text.
+        await tester.enterText(composer, '');
+        await pressKey(tester, ':');
+        for (final c in 'Later :joy'.split('')) {
+          await typeKey(tester, c);
+        }
+        await typeKey(tester, ':', keyEvent: false);
+        expect(draft(tester).text, 'Later :joy:');
+      });
+
+      testWidgets('the Markdown grammar the message is sent with has the last word', variant: linux, (tester) async {
+        final asked = <(String, int, int)>[];
+        markdownProse = (draft, start, end) {
+          asked.add((draft, start, end));
+          // As core's prose_at: a fence in a quote makes the rest code.
+          return !draft.contains('~~~');
+        };
+        addTearDown(() => markdownProse = null);
+        await open(tester, const []);
+        draft(tester).value = const TextEditingValue(text: '> ~~~\n> :joy', selection: TextSelection.collapsed(offset: 12));
+        await colon(tester);
+        expect(draft(tester).text, '> ~~~\n> :joy:');
+        expect(asked, [('> ~~~\n> :joy:', 8, 13)]);
+
+        draft(tester).value = const TextEditingValue(text: '> quoted :joy', selection: TextSelection.collapsed(offset: 13));
+        await colon(tester);
+        expect(draft(tester).text, '> quoted \u{1F602}');
+      });
+
+      testWidgets('while the input method is composing, a colon is left to it', variant: linux, (tester) async {
+        await open(tester, const []);
+        await tester.showKeyboard(composer);
+        draft(tester).value = const TextEditingValue(
+          text: ':joy',
+          selection: TextSelection.collapsed(offset: 4),
+          composing: TextRange(start: 1, end: 4),
+        );
+        await colon(tester);
+        expect(draft(tester).text, ':joy:');
+      });
+
+      testWidgets('pasted shortcodes stay as they are', variant: linux, (tester) async {
+        await open(tester, const []);
+        await paste(tester, text: 'say :joy: and :+1:');
+        expect(draft(tester).text, 'say :joy: and :+1:');
+      });
+
+      testWidgets('shortcodes are Linux only', variant: TargetPlatformVariant.only(TargetPlatform.macOS), (tester) async {
+        await open(tester, const []);
+        await tester.enterText(composer, ':joy');
+        await colon(tester);
+        expect(draft(tester).text, ':joy:');
+        expect(find.byTooltip('Emoji'), findsNothing);
+      });
+
+      testWidgets('the picker inserts at the caret and hands focus back', variant: linux, (tester) async {
+        await open(tester, const []);
+        draft(tester).value = const TextEditingValue(text: 'hi there', selection: TextSelection.collapsed(offset: 2));
+        await tester.tap(find.byTooltip('Emoji'));
+        await tester.pumpAndSettle();
+        expect(find.byType(EmojiPicker), findsOneWidget);
+
+        await tester.tap(find.text('\u{1F602}'));
+        await tester.pump();
+        expect(draft(tester).text, 'hi\u{1F602} there');
+        expect(draft(tester).selection, const TextSelection.collapsed(offset: 4));
+        expect(tester.widget<TextField>(composer).focusNode!.hasFocus, isTrue);
+
+        // Searching takes the focus; the next pick still lands at the caret.
+        await tester.enterText(find.descendant(of: find.byType(EmojiPicker), matching: find.byType(TextField)), 'flag-gb');
+        await tester.pump();
+        await tester.tap(find.text('\u{1F1EC}\u{1F1E7}'));
+        await tester.pumpAndSettle();
+        expect(draft(tester).text, 'hi\u{1F602}\u{1F1EC}\u{1F1E7} there');
+        expect(draft(tester).selection, const TextSelection.collapsed(offset: 8));
+        expect(tester.widget<TextField>(composer).focusNode!.hasFocus, isTrue);
+
+        await tester.tap(find.byTooltip('Skin tone'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('✋\u{1F3FD}').last);
+        await tester.pumpAndSettle();
+        await tester.enterText(find.descendant(of: find.byType(EmojiPicker), matching: find.byType(TextField)), 'woman-running');
+        await tester.pump();
+        await tester.tap(find.text('\u{1F3C3}\u{1F3FD}‍♀️'));
+        await tester.pumpAndSettle();
+        expect(draft(tester).text, 'hi\u{1F602}\u{1F1EC}\u{1F1E7}\u{1F3C3}\u{1F3FD}‍♀️ there');
+
+        // Esc from the search field closes the picker; the caret stays put.
+        await tester.enterText(find.descendant(of: find.byType(EmojiPicker), matching: find.byType(TextField)), 'joy');
+        await tester.pump();
+        expect(tester.widget<TextField>(composer).focusNode!.hasFocus, isFalse);
+        await key(tester, LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(find.byType(EmojiPicker), findsNothing);
+        expect(tester.widget<TextField>(composer).focusNode!.hasFocus, isTrue);
+        expect(draft(tester).selection.isCollapsed, isTrue);
+      });
+
+      testWidgets('each person in a pair of people takes their own tone from the picker', variant: linux, (tester) async {
+        await open(tester, const []);
+        draft(tester).value = const TextEditingValue(text: 'deal ', selection: TextSelection.collapsed(offset: 5));
+        await tester.tap(find.byTooltip('Emoji'));
+        await tester.pumpAndSettle();
+        await tester.enterText(find.descendant(of: find.byType(EmojiPicker), matching: find.byType(TextField)), 'handshake');
+        await tester.pump();
+        await tester.longPress(find.descendant(of: find.byType(GridView), matching: find.text('\u{1F91D}')));
+        await tester.pumpAndSettle();
+        expect(find.byType(AlertDialog), findsOneWidget);
+        // The base emoji and 25 pairs, light-light to dark-dark.
+        expect(find.descendant(of: find.byType(AlertDialog), matching: find.byType(InkWell)), findsNWidgets(26));
+        const lightDark = '\u{1FAF1}\u{1F3FB}\u200D\u{1FAF2}\u{1F3FF}';
+        expect(find.bySemanticsLabel('handshake, light and dark skin tones'), findsOneWidget);
+        await tester.tap(find.descendant(of: find.byType(AlertDialog), matching: find.text(lightDark)));
+        await tester.pumpAndSettle();
+        expect(find.byType(AlertDialog), findsNothing);
+        expect(draft(tester).text, 'deal $lightDark');
+        expect(draft(tester).selection, const TextSelection.collapsed(offset: 5 + lightDark.length));
+        expect(tester.widget<TextField>(composer).focusNode!.hasFocus, isTrue);
+
+        // One person: the five tones. Right-click works as well.
+        await tester.enterText(find.descendant(of: find.byType(EmojiPicker), matching: find.byType(TextField)), '+1');
+        await tester.pump();
+        await tester.tap(find.descendant(of: find.byType(GridView), matching: find.text('\u{1F44D}')), buttons: kSecondaryButton);
+        await tester.pumpAndSettle();
+        expect(find.descendant(of: find.byType(AlertDialog), matching: find.byType(InkWell)), findsNWidgets(6));
+        await tester.tap(find.descendant(of: find.byType(AlertDialog), matching: find.text('\u{1F44D}\u{1F3FE}')));
+        await tester.pumpAndSettle();
+        expect(draft(tester).text, 'deal $lightDark\u{1F44D}\u{1F3FE}');
+      });
+
+      testWidgets('at the smallest window the picker leaves the draft and send button in view', variant: linux, (tester) async {
+        tester.view.physicalSize = const Size(420, 480);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        await open(tester, const []);
+        draft(tester).value = const TextEditingValue(
+          text: 'one\ntwo\nthree\nfour\nfive\nsix',
+          selection: TextSelection.collapsed(offset: 27),
+        );
+        await tester.pumpAndSettle();
+        final field = tester.getRect(composer);
+        await tester.tap(find.byTooltip('Emoji'));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(find.byType(EmojiPicker), findsOneWidget);
+        // The draft keeps its six lines and stays on screen, with the send
+        // button, and the picker shows emoji in the space left.
+        expect(tester.getRect(composer).height, field.height);
+        expect(tester.getRect(composer).bottom, lessThanOrEqualTo(480));
+        final send = find.byIcon(Icons.arrow_upward_rounded);
+        expect(tester.getRect(send).bottom, lessThanOrEqualTo(480));
+        expect(tester.getRect(find.byType(EmojiPicker)).bottom, lessThanOrEqualTo(tester.getRect(composer).top));
+        expect(find.descendant(of: find.byType(GridView), matching: find.text('\u{1F602}')), findsOneWidget);
+        await tester.tap(send);
+        await tester.pumpAndSettle();
+        expect(draft(tester).text, isEmpty);
+
+        // Shorter than supported, still nothing overflows.
+        tester.view.physicalSize = const Size(420, 330);
+        draft(tester).value = const TextEditingValue(text: 'one\ntwo\nthree\nfour\nfive\nsix');
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('emoji go out unchanged when sending, replying and editing', variant: linux, (tester) async {
+        final fake = await open(tester, [
+          message(r'$1', 'Hello', own: true),
+          message(r'$2', 'Are you around? \u{1F44B}\u{1F3FD}', minutes: 1),
+        ]);
+        await tester.enterText(composer, 'yes :+1');
+        await colon(tester);
+        await key(tester, LogicalKeyboardKey.enter);
+
+        await tester.tap(find.text('Are you around? \u{1F44B}\u{1F3FD}'), buttons: kSecondaryButton);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Reply'));
+        await tester.pumpAndSettle();
+        await tester.enterText(composer, '\u{1F469}‍\u{1F469}‍\u{1F467} :joy');
+        await colon(tester);
+        await key(tester, LogicalKeyboardKey.enter);
+
+        await tester.tap(find.text('Hello'), buttons: kSecondaryButton);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Edit'));
+        await tester.pumpAndSettle();
+        await tester.enterText(composer, 'Hello :uk');
+        await colon(tester);
+        await key(tester, LogicalKeyboardKey.enter);
+
+        expect(fake.calls, [
+          'send yes \u{1F44D}',
+          'reply \$2 \u{1F469}‍\u{1F469}‍\u{1F467} \u{1F602}',
+          'edit \$1 Hello \u{1F1EC}\u{1F1E7}',
+        ]);
+      });
+
+      testWidgets('the composer and messages draw emoji in the bundled font', variant: linux, (tester) async {
+        debugEmojiFontLoaded = true;
+        addTearDown(() => debugEmojiFontLoaded = false);
+        await open(tester, [
+          message(
+            r'$1',
+            'plain \u{1F602} `code \u{1F44D}\u{1F3FD}`',
+            html: 'plain \u{1F602} <code>code \u{1F44D}\u{1F3FD}</code>',
+          ),
+        ]);
+        // After the fonts Flutter's Linux text theme falls back to.
+        final linuxFallback = [...?Typography.blackHelsinki.bodyLarge!.fontFamilyFallback, emojiFontFamily];
+        expect(tester.widget<TextField>(composer).style?.fontFamilyFallback, linuxFallback);
+        final rich = tester.widget<RichText>(find.descendant(of: find.byType(MessageText), matching: find.byType(RichText)));
+        final spans = <TextStyle?>[];
+        void walk(InlineSpan span) {
+          spans.add(span.style);
+          if (span is TextSpan) span.children?.forEach(walk);
+        }
+
+        walk(rich.text);
+        expect(spans.firstWhere((s) => s?.fontFamilyFallback?.last == emojiFontFamily)?.fontFamilyFallback, linuxFallback);
+        expect(spans.where((s) => s?.fontFamily == 'Menlo').single?.fontFamilyFallback, ['Courier', emojiFontFamily]);
+
+        // Each emoji is set in the bundled font itself: DejaVu Sans, one of
+        // the theme's fallbacks, would otherwise draw 😂 in monochrome.
+        String? fontOf(String text) {
+          String? found;
+          void find(InlineSpan span, String? family) {
+            if (span is! TextSpan) return;
+            family = span.style?.fontFamily ?? family;
+            if (span.text == text) found = family;
+            span.children?.forEach((c) => find(c, family));
+          }
+
+          find(rich.text, null);
+          return found;
+        }
+
+        expect(fontOf('\u{1F602}'), emojiFontFamily);
+        expect(fontOf('\u{1F44D}\u{1F3FD}'), emojiFontFamily);
+        expect(fontOf('code '), 'Menlo');
+        expect(rich.text.toPlainText(), 'plain \u{1F602} code \u{1F44D}\u{1F3FD}');
+
+        await tester.enterText(composer, 'hi \u{1F602} 10');
+        final draft = tester.widget<TextField>(composer).controller!;
+        final drawn = draft.buildTextSpan(context: tester.element(composer), withComposing: false);
+        expect(drawn.toPlainText(), 'hi \u{1F602} 10');
+        expect([for (final c in drawn.children!.cast<TextSpan>()) (c.text, c.style?.fontFamily)], [
+          ('hi ', null),
+          ('\u{1F602}', emojiFontFamily),
+          (' 10', null),
+        ]);
+      });
     });
 
     testWidgets('hovering a message shows Reply', variant: linux, (tester) async {
